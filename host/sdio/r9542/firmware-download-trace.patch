@@ -1,0 +1,39 @@
+--- a/drivers/net/wireless/rtl8189fs/hal/rtl8188f/rtl8188f_hal_init.c
++++ b/drivers/net/wireless/rtl8189fs/hal/rtl8188f/rtl8188f_hal_init.c
+@@ -1231,6 +1231,7 @@
+ 
+ 	if (fw_nic && !bUsedWoWLANFw) {
+ 		test_image = rtl8188f_get_test_nic(padapter, &FirmwareLen);
++		pr_info("r9542-sdio: firmware request returned\n");
+ 		if (!test_image) {
+ 			rtStatus = _FAIL;
+ 			goto exit;
+@@ -1273,14 +1274,18 @@
+ 		_8051Reset8188(padapter);
+ 	}
+ 
++	pr_info("r9542-sdio: leaving MCU reset and enabling download\n");
+ 	_FWDownloadEnable(padapter, _TRUE);
++	pr_info("r9542-sdio: download enabled\n");
+ 
+ 	while (!RTW_CANNOT_IO(padapter)
+ 	       && (write_fw++ < 3 || rtw_get_passing_time_ms(fwdl_start_time) < 500)) {
+ 		/* reset FWDL chksum */
+ 		rtw_write8(padapter, REG_MCUFWDL, rtw_read8(padapter, REG_MCUFWDL) | FWDL_ChkSum_rpt);
+ 
++		pr_info("r9542-sdio: begin firmware RAM write\n");
+ 		rtStatus = _WriteFW(padapter, pFirmwareBuf, FirmwareLen);
++		pr_info("r9542-sdio: end firmware RAM write status %d\n", rtStatus);
+ 		if (rtStatus != _SUCCESS)
+ 			continue;
+ 
+@@ -1353,7 +1358,9 @@
+ 
+ 	_FWDownloadEnable(padapter, _FALSE);
+ 
++	pr_info("r9542-sdio: releasing 8051 core\n");
+ 	rtStatus = _FWFreeToGo(padapter, 10, 200);
++	pr_info("r9542-sdio: 8051 ready status %d\n", rtStatus);
+ 	if (_SUCCESS != rtStatus)
+ 		goto DLFW_FAIL;
+ 

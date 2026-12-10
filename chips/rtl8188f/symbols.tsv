@@ -1,0 +1,158 @@
+address	name	status	contract
+02f6	rom_read_generic_byte	rom	Reads a byte into ACC through the Keil pointer R3:R2:R1 across IDATA, PDATA, XDATA or CODE.
+04a7	rom_complement_u32_regs	rom	R4:R7 complemented independently; ACC preserved.
+04b4	rom_compare_u32_regs	rom	Subtracts R4:R7 from R0:R3 with incoming CY; ACC is the OR of the difference bytes, CY the borrow.
+04c5	rom_shift_u32_right	rom	Logically shifts R4:R7 right by R0 bits; nonzero R0 decrements to zero.
+04d8	rom_shift_u32_left	rom	Logically shifts R4:R7 left by R0 bits; nonzero R0 decrements to zero.
+04eb	rom_store_u32_xdata	rom	Writes R4 through R7 in order at DPTR; DPTR ends on the fourth byte.
+04f7	rom_store_inline_u32_xdata	rom	Copies four CODE bytes after the call to XDATA at DPTR and resumes past the literal.
+0528	rom_add_scaled_index_to_dptr	rom	Adds unsigned ACC * B to DPTR, preserving the carry chain.
+06de	rom_fill_generic_memory	rom	Fills the region addressed by R3:R2:R1 with byte R5 for R6:R7 bytes.
+178e	rom_apply_macid_rate	rom	Applies rate configuration for MAC ID R7 using the per-MACID state in XDATA.
+1d62	rom_store_r7_r5_r3_xdata	rom	Writes R7, R5 and R3 to consecutive XDATA bytes at DPTR.
+3c03	rom_initialize_macid_rate_state	rom	Initializes per-MACID rate state. The callback at 80a7 is selected when XDATA 849f bit 3 is set.
+40b9	rom_select_host_mailbox_collector	rom	Uses firmware callback 80c8 when XDATA 84a0 bit 4 is set and routes to the ROM implementation otherwise.
+40c3	rom_collect_legacy_host_mailboxes	rom	ROM mailbox collection path reached from 40b9 with the firmware callback disabled.
+4e29	h2c_handle_rssi_setting	rom	The firmware opcode 42 case tail-calls this ROM handler with its generic payload pointer.
+4f87	rom_startup	rom	Clears the ROM startup memory ranges, establishes the stack and applies the ROM init records.
+52c3	rom_queue_macid_rate_report	rom	Publishes a per-station rate report using rate and signal bytes at 8a71-8a72.
+5782	rom_set_power_parameter	rom	Sets the initial power parameters selected by R7 using value R5.
+5e10	rom_enqueue_firmware_event	rom	Copies a firmware event addressed by the generic pointer into the event queue.
+605d	rom_service_host_command_queue	rom	Masks interrupts and uses the firmware consumer at 80cb when XDATA 84a0 bit 5 is set.
+6437	rom_read_efuse_byte	rom	Reads the eFuse offset in R6:R7 into the generic destination R3:R2:R1. R7 returns one on success.
+6933	rom_reset_beacon_tracking	rom	Resets tracking state, with a RAM callback at 816d when XDATA 84a8 bit 1 is set.
+6a21	rom_copy_generic_memory	rom	Copies a byte count from the generic source pointer in bank three to the generic destination in R3:R2:R1.
+6a6d	rom_service_secondary_queue	rom	Consumes secondary work and invokes the ROM-selected RAM callback when enabled.
+6cbc	rom_snapshot_and_ack_system_interrupts	rom	Masks 0054-0057 with IDATA 40-43, saves and acknowledges the sources, and clears SFR 91 bit 4.
+6e5f	rom_set_macid_media	rom	Updates media state for MAC ID R7 using R5 as the connection flag.
+7061	rom_read_indirect_register	rom	R6:R7 holds the address. Reads the indirect register and returns the value in R4:R5:R6:R7.
+7118	rom_write_indirect_register	rom	R6:R7 holds the address. Writes the big-endian value at XDATA 9166 using the indirect register interface.
+7190	rom_snapshot_and_ack_fw_interrupts	rom	Masks and acknowledges FWISR and HISR, saving results in IDATA 4c-4f and 51.
+71cb	rom_apply_saved_power_mode	rom	Accepts an H2C payload pointer and applies radio power and timing parameters.
+74c6	rom_dispatch_boot_mode	rom	Initializes host state and calls 8000 when the download-ready check returns one.
+7528	rom_snapshot_and_ack_extended_fw_interrupts	rom	Masks and acknowledges 013c-013f through IDATA 52-59 and clears SFR 91 bit 5.
+7739	rom_macid_is_enabled	rom	Tests whether the station MAC ID in R7 is enabled.
+7b3e	rom_write_xdata_page_zero	rom	R7 is the XDATA offset; writes R5 with EA temporarily cleared.
+7b51	rom_read_xdata_page_zero	rom	R7 is the XDATA offset and returned byte; EA is temporarily cleared.
+7b9c	rom_reset_mcu_peripheral_sfrs	rom	Initializes interrupt, serial and timer SFRs and clears IDATA 20.
+7bef	rom_reset_work_queues	rom	Clears the two queue-index pairs in XDATA at 85b5 and 851d.
+7c5a	rom_read_firmware_download_ready	rom	Returns XDATA 0080 bit 1 in R7.
+7c9f	rom_delay_loop	rom	Uses the R6:R7 delay-loop state and returns after the counter condition clears.
+7ccd	rom_enable_firmware_interrupts	rom	Sets the host interrupt flags and enables the firmware interrupt mask in the MCU.
+8000	firmware_reset_vector	assembly	Jumps to the RAM firmware reset entry at 877d.
+844d	schedule_next_task	source-boot	Selects a runnable task, moves saved IDATA frames and resumes by returning on the selected stack.
+8515	register_scheduler_task	source-boot	R7 selects the task. Allocates a two-byte return frame from the task entry table and returns zero or ff in R7.
+859e	remove_scheduler_task	source-boot	Removes the task selected by R7 and switches away when the removed task was active.
+8627	signal_scheduler_task	emulator-slice	R7 holds the task index; sets task status bit 2 and returns its previous value in R7.
+864e	wait_scheduler_event	source-boot	R7 selects the wait mode and R5 provides a count. Returns an event or suspends the current task.
+8757	jump_via_inline_command_table	assembly	Pops the inline table address, selects the case using ACC, and jumps to its code address.
+877d	rtl8188f_reset_entry	live-overlay	Sets up the init table and returns through the reset continuation.
+87bb	apply_init_table	live-overlay	Applies CODE records to IDATA, PDATA, bit-addressable IDATA and XDATA.
+8818	signal_secondary_work	emulator-c	Stores the work mask, wakes scheduler task two and ORs the mask into the firmware work flags.
+8833	report_station_efuse	emulator-c	Collects factory settings and delivers the report through debug registers or the event queue.
+8ad9	dispatch_host_command_entry	emulator-overlay	Saves command and generic payload pointer, selects a case and transfers with the original caller frame.
+8bbe	set_template_bandwidth	emulator-c	Updates the baseband and radio masks for the selected template bandwidth and sideband.
+8dac	advance_rx_template_window	emulator-c	Advances RX template timing and writes the next window to the TSF timer.
+8f8b	handle_beacon_template_window	emulator-c	Cancels the TX watchdog and schedules the next RX template window.
+8ff9	handle_reserved_pages	identified	Handler reached by opcode 00 from the 8ae7 dispatch table.
+903f	handle_power_mode	emulator-c	Opcode 20 decodes timing and extended options, invokes factory ROM and publishes the resulting power state.
+92f6	set_tx_template_register_bits	emulator-c	Sets or clears the three hardware register bits listed in a TX template record.
+93ae	rotate_tx_beacon_template	emulator-c	Advances the slot, reloads the timeout and applies the next TX template's radio configuration.
+9417	service_beacon_templates	emulator-c	Arms or retries the active RX template, applies its filter and advances the template slot.
+9592	program_tx_template	emulator-c	Drains the active TX engine when necessary and programs the selected template descriptor.
+95dc	start_beacon_template_watchdog	emulator-c	Arms the active TX template and timeout, retries it or rotates the slot.
+9637	rotate_rx_beacon_template	emulator-c	Selects the next RX template and updates its channel, descriptor and receive filter.
+96ee	drain_tx_queues	emulator-c	Temporarily pauses transmit queues, polls drain status with a timeout and restores the previous pause.
+9770	complete_beacon_template_rx	emulator-c	Clears the RX pending state, takes over the RX filter and advances a deferred template when needed.
+9809	handle_media_status	emulator-c	Opcode 01 updates station media state for one MAC ID or an inclusive range.
+98a1	update_macid_tx_option	emulator-c	Updates the TX option for the selected MAC ID and mirrors MAC ID zero in firmware state.
+98e3	set_tx_pause_state	emulator-c	Updates the firmware reason mask and the transmit pause register.
+98ee	program_rx_template	emulator-c	Sets the hardware receive descriptor window and releases its transmit queues.
+9936	prepare_template_descriptor	emulator-c	Selects the hardware slot and initializes its descriptor registers.
+9aac	read_xdata_fc21_indexed	partial-c	R7 selects the byte at XDATA fc21 plus index; result in ACC.
+9ac9	process_macid_rate_feedback	emulator-c	Accepts a completed rate report, retries a requested rate or restores the saved rate.
+9b57	service_primary_work_followup	emulator-c	Reports rate changes, applies host overrides and runs per-station rate adaptation for eligible TX samples.
+9e71	increase_macid_rate	emulator-c	Selects the next rate or probes short guard interval before applying the rate through ROM.
+9f6f	clear_rate_counters	emulator-c	Clears selected TX counters and releases the hardware report.
+9ff8	write_xdata_041f_20	partial-c	Writes value 20 to XDATA 041f.
+a03d	configure_macid_rate	emulator-c	Opcode 40 updates width, SGI and the MAC ID rate bitmap before handing off to factory ROM.
+a197	service_periodic_radio	emulator-c	Serves MAC ID register and rate queries and acknowledges a host request when enabled.
+a30c	request_radio_power_transition	emulator-c	Sequences factory ROM radio operations for requested power states and reports the result.
+a46b	can_change_deep_power_state	emulator-c	Checks TX reports and deep power state prerequisites.
+a61b	report_macid_registers	emulator-c	Copies sixteen bytes of station registers into the diagnostic result window.
+a7ae	handle_beacon_window_interrupt	emulator-c	Applies media and station power policy when a beacon timing window expires.
+a959	set_template_radio_channel	emulator-c	Writes the selected template channel and sideband offset to both radio paths.
+a9d2	update_template_radio	emulator-c	Updates selected radio register bits through the ROM helpers.
+aa52	set_rx_template_filter	emulator-c	Programs the receive filter for the active template or stops transmit queues during handoff.
+aaf7	report_beacon_template_event	emulator-c	Queues a beacon event containing the captured TSF and selected template identifier.
+ab77	service_extended_beacon	emulator-c	Rearms the extended beacon timer, applies the reference TSF and emits the synchronization event.
+ae8e	handle_beacon_receive_interrupt	emulator-c	Captures TSF, rearms station power save and services extended beacon timing.
+af00	handle_beacon_countdown_interrupt	emulator-c	Captures TSF, advances or reloads the beacon countdown, and updates power and interrupt state.
+b10c	h2c_update_option_bit0	emulator-overlay	Opcode 14 sets or clears bit 0 at XDATA 92c8 from the first payload byte.
+b11b	h2c_store_parameter_25	emulator-overlay	Opcode 25 stores its first payload byte at XDATA 8671.
+b162	collect_host_mailboxes	emulator-overlay	Reads main and extended mailbox pairs, queues records, and acknowledges consumed slots.
+b30f	handle_rate_feedback_interrupt	emulator-c	Checks pending station rate reports and sends each valid report to the rate feedback handler.
+b37c	service_h2c_queue_entry	emulator-overlay	Masks interrupts, dispatches one command, advances the queue and checks for additional mailbox work.
+b458	decrease_macid_rate	emulator-c	Removes short guard interval or selects the next lower rate allowed by the station mask.
+b527	dispatch_firmware_interrupt	emulator-slice	Saves context, consumes the ROM IRQ snapshot, dispatches handlers and executes RETI.
+b5df	handle_tx_report_interrupt	emulator-c	Reads and acknowledges a hardware TX report ring entry and wakes the secondary worker.
+b65d	handle_host_mailbox_interrupt	emulator-slice	Collects mailboxes and sets the firmware work flag 02.
+b662	queue_firmware_work	emulator-slice	Saves the R7 mask, signals scheduler task 2 and ORs the mask into XDATA 84c1.
+b671	handle_beacon_timer_interrupt	emulator-c	Captures beacon timer state and wakes the primary firmware worker.
+b73d	handle_beacon_timeout_interrupt	emulator-c	Acknowledges and rearms the beacon timeout during station power save.
+b751	handle_beacon_power_release_interrupt	emulator-c	Clears a beacon power inhibitor and services deferred power changes.
+b771	handle_beacon_power_service_interrupt	emulator-c	Dispatches the configured beacon power mode to factory ROM.
+b7e3	service_primary_work_interrupt	emulator-c	Invokes factory ROM 2dbd with R7 cleared.
+bb10	clear_startup_work_state	source-boot	Clears XDATA 84c1-84c4 and 9201 before registering the scheduler tasks.
+bb20	initialize_adapter_prefix	emulator-c	The source station fixture reaches host-ready at bb64 and enters the host worker after an analog-ready response.
+bb8e	load_station_efuse_options	emulator-c	Reads station options at f9, fb and fd from the eFuse, with fa as a fallback for rate options.
+bc1d	initialize_station_defaults	emulator-c	Resets work queues, MAC ID rate state, media status and power parameters before the host-ready handshake.
+bc43	setup_startup_interface	source-boot	Updates page-zero isolation control, CR high and XDATA 0198-019b.
+bc68	initialize_controller	emulator-overlay	Configures controller registers and software interrupt masks before the firmware-ready handshake.
+bc9c	initialize_interrupt_masks	emulator-overlay	Sets controller masks and the matching IDATA copies used by the ROM snapshots.
+bccd	await_analog_startup	emulator-overlay	Polls analog startup, handles the debug interrupt and reports the 5000-retry timeout.
+bd1e	initialize_power_defaults	emulator-c	Sets power defaults, beacon tracking state and the initial TX and RX register configuration.
+be06	await_link_power_state	emulator-c	Polls link control bit 7 with a 5000-iteration timeout and a debug interrupt exit.
+be82	enter_and_leave_idle	emulator-c	Saves interrupt state, issues the idle request and restores the active interface clock.
+befc	service_idle_transition	emulator-c	Checks the requested idle mode, media state and hardware readiness before issuing the idle request.
+bf1d	can_enter_idle_power	emulator-c	Checks TX and controller readiness and publishes the reason when idle is unavailable.
+bf8b	reset_media_controller	emulator-c	Clears the MAC ID zero controller state and the associated radio setting.
+c035	can_service_idle_transition	emulator-overlay	Returns one when no secondary worker is runnable and publishes trace status.
+c066	run_maintenance_worker	emulator-overlay	Runs periodic maintenance, checks pending power changes and yields to the scheduler.
+c0c7	service_periodic_diagnostics	emulator-overlay	Services diagnostic register and firmware event flags with EA saved and restored.
+c17b	service_deferred_power_change	emulator-c	Applies the requested radio power transition when the station beacon window and media flags permit.
+c18d	handle_beacon_timeout_clear_interrupt	emulator-c	Acknowledges the beacon timeout and clears the associated power inhibitors.
+c1a7	handle_beacon_notification_interrupt	emulator-c	Rearms or clears the beacon power window and advances an active template.
+c1c8	handle_state_6_completion_interrupt	emulator-c	Completes a pending state-6 change and publishes the reason when rejected.
+c1eb	handle_state_14_completion_interrupt	emulator-c	Completes state 14 and services the pending TX and RX templates.
+c221	dispatch_extended_firmware_interrupt	emulator-slice	Saves context and dispatches handlers selected by the 013c-013f snapshot.
+c2de	handle_beacon_watchdog_interrupt	emulator-c	Tracks beacon retry and power state and services the active TX and RX template watchdogs.
+c356	service_missed_beacon	emulator-c	Captures the missed beacon timer, updates tracking, and adjusts interrupt masks around the countdown.
+c4d9	complete_beacon_template_tx	emulator-c	Clears the pending TX template bit, marks completion and enables the associated registers.
+c50f	handle_host_power_request_interrupt	emulator-c	Samples a stable host power request, applies it and updates beacon timing.
+c542	handle_beacon_power_enter_interrupt	emulator-c	Applies a media or radio power transition on entering the beacon quiet window.
+c6b7	update_firmware_beacon_timing	emulator-c	Factory ROM callback at 8167 applies beacon timeout and interval settings.
+c78b	handle_beacon_template_event_interrupt	emulator-c	Reports the template TSF when beacon templates and timing reports are enabled.
+c79e	handle_beacon_missed_interrupt	emulator-c	Checks station power prerequisites and dispatches missed-beacon recovery.
+c7e8	seed_startup_config_records	live-overlay	Initializes XDATA 84a1-84a3 and 84a7-84a8.
+c801	dispatch_host_work	emulator-overlay	Waits for work then dispatches the primary, host mailbox and secondary queue flags.
+c855	return_from_vector_8003	assembly	Single RETI at target of vector 8003.
+c856	trace_and_ack_system_interrupt	emulator-slice	Writes entry and exit markers around the ROM system interrupt acknowledgement.
+c8a6	return_from_vector_8053	assembly	Single RETI at target of vector 8053.
+c8a7	trace_interrupt_8023	emulator-slice	Publishes XDATA 01c4-01c5 trace markers and restores the interrupted context.
+c8d8	clear_xdata_pair_if_flagged	live-overlay	If XDATA 85bc bit 0 is set, clears 85bd and 85be; updates ACC and DPTR as stock does.
+c8e5	handle_beacon_power_exit_interrupt	emulator-c	Restores media or radio processing when the beacon quiet window ends.
+c92d	quiesce_mac_for_power_save	emulator-c	Drains transmit queues and gates the MAC before a factory ROM power transition.
+c95e	update_media_power_state	emulator-c	Implements the media power state machine and MAC and transmit side effects.
+cae1	h2c_store_parameter_49	emulator-overlay	Opcode 49 stores its first payload byte at XDATA 9497.
+cae9	initialize_rate_table_pointers	emulator-c	Seeds the generic CODE pointer table and clears rate-related scratch state.
+cb6f	update_weighted_score	emulator-c	Computes the weighted retry score and stores the per-station accumulator.
+cc75	enable_32k_clear_debug_status	live-overlay	Sets bit 0 of the 32 kHz control register and clears XDATA 01c7.
+cca0	request_analog_startup	emulator-overlay	Writes an analog request and accepts status 10 or 20 after the ROM delay.
+ccc9	handle_firmware_control_interrupt	emulator-c	Acknowledges the firmware control event and can disable MCU interrupts for host reset.
+cd72	await_idle_power_request	emulator-c	Waits for the controller to clear page-zero power request bit 0 and publishes the trace.
+cd91	initialize_media_defaults	emulator-c	Clears media status and sets the default TX control mask.
+cdf1	can_stop_mac	emulator-c	Evaluates TX and power blockers and publishes the first reason the MAC cannot idle.
+cea1	update_beacon_tracking	emulator-c	Updates the beacon offset histogram and derives the timing window.
+cfe8	adjust_firmware_beacon_watchdog	emulator-c	Factory ROM callback at 816a extends the firmware-managed beacon tracking retries.
+d01d	reset_beacon_tracking	emulator-c	Clears firmware tracking history and resets the limit when requested by the ROM callback.

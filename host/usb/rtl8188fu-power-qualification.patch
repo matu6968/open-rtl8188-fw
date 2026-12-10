@@ -1,0 +1,332 @@
+--- a/Makefile
++++ b/Makefile
+@@ -2591,6 +2591,8 @@
+ $(MODULE_NAME)-$(CONFIG_MP_INCLUDED)+= core/rtw_bt_mp.o
+ endif
+ 
++ccflags-y += $(EXTRA_CFLAGS)
++
+ obj-$(CONFIG_RTL8188FU) := $(MODULE_NAME).o
+ 
+ else
+--- a/include/osdep_service_linux.h
++++ b/include/osdep_service_linux.h
+@@ -16,6 +16,12 @@
+ #define __OSDEP_LINUX_SERVICE_H_
+ 
+ #include <linux/version.h>
++
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 15, 0)
++#define del_timer timer_delete
++#define del_timer_sync timer_delete_sync
++#endif
++
+ #include <linux/spinlock.h>
+ #include <linux/compiler.h>
+ #include <linux/kernel.h>
+@@ -357,7 +363,7 @@
+ #endif
+ {
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0))
+-	_timer *ptimer = from_timer(ptimer, in_timer, timer);
++	_timer *ptimer = container_of(in_timer, _timer, timer);
+ #else
+ 	_timer *ptimer = (_timer *)cntx;
+ #endif
+--- a/core/crypto/sha256.h
++++ b/core/crypto/sha256.h
+@@ -13,7 +13,7 @@
+ 
+ int hmac_sha256_vector(const u8 *key, size_t key_len, size_t num_elem,
+ 		       const u8 *addr[], const size_t *len, u8 *mac);
+-int hmac_sha256(const u8 *key, size_t key_len, const u8 *data,
++int rtw_hmac_sha256(const u8 *key, size_t key_len, const u8 *data,
+ 		size_t data_len, u8 *mac);
+ int sha256_prf(const u8 *key, size_t key_len, const char *label,
+ 	       const u8 *data, size_t data_len, u8 *buf, size_t buf_len);
+--- a/core/crypto/sha256.c
++++ b/core/crypto/sha256.c
+@@ -89,7 +89,7 @@
+ 
+ 
+ /**
+- * hmac_sha256 - HMAC-SHA256 over data buffer (RFC 2104)
++ * rtw_hmac_sha256 - HMAC-SHA256 over data buffer (RFC 2104)
+  * @key: Key for HMAC operations
+  * @key_len: Length of the key in bytes
+  * @data: Pointers to the data area
+@@ -97,7 +97,7 @@
+  * @mac: Buffer for the hash (32 bytes)
+  * Returns: 0 on success, -1 on failure
+  */
+-int hmac_sha256(const u8 *key, size_t key_len, const u8 *data,
++int rtw_hmac_sha256(const u8 *key, size_t key_len, const u8 *data,
+ 		size_t data_len, u8 *mac)
+ {
+ 	return hmac_sha256_vector(key, key_len, 1, &data, &data_len, mac);
+--- a/hal/rtl8188f/rtl8188f_hal_init.c
++++ b/hal/rtl8188f/rtl8188f_hal_init.c
+@@ -17,6 +17,71 @@
+ #include <rtl8188f_hal.h>
+ #include "hal_com_h2c.h"
+ #include "hal8188f_fw.h"
++
++#ifdef CONFIG_RTL8188F_TEST_FIRMWARE
++#include <linux/firmware.h>
++#include <linux/unaligned.h>
++
++#define RTL8188F_TEST_HEADER_SIZE 32
++#define RTL8188F_TEST_MAX_PAYLOAD 0x6000
++
++static char *fw_nic;
++module_param(fw_nic, charp, 0444);
++MODULE_PARM_DESC(fw_nic, "Required NIC image name relative to the firmware directory");
++
++static char *fw_wowlan;
++module_param(fw_wowlan, charp, 0444);
++MODULE_PARM_DESC(fw_wowlan, "Required station WoWLAN image name relative to the firmware directory");
++
++static u8 *rtl8188f_get_test_firmware(PADAPTER adapter, bool wowlan, u32 *length)
++{
++	struct device *dev = dvobj_to_dev(adapter_to_dvobj(adapter));
++	const struct firmware *firmware;
++	const char *name = wowlan ? fw_wowlan : fw_nic;
++	size_t offset, payload_size;
++	u16 checksum = 0;
++	u8 *data = NULL;
++
++	if (!name || !*name) {
++		dev_err(dev, "Set %s to select an RTL8188F test image\n",
++			wowlan ? "fw_wowlan" : "fw_nic");
++		return NULL;
++	}
++	if (request_firmware_direct(&firmware, name, dev)) {
++		dev_err(dev, "Cannot load requested RTL8188F image %s\n", name);
++		return NULL;
++	}
++	if (firmware->size <= RTL8188F_TEST_HEADER_SIZE + 2)
++		goto invalid;
++
++	payload_size = firmware->size - RTL8188F_TEST_HEADER_SIZE;
++	if (payload_size > RTL8188F_TEST_MAX_PAYLOAD || (payload_size & 1) ||
++	    get_unaligned_le16(firmware->data) != 0x88f1 ||
++	    firmware->data[2] != (wowlan ? 0x30 : 0x10) ||
++	    get_unaligned_le16(firmware->data + 12) != payload_size)
++		goto invalid;
++
++	for (offset = RTL8188F_TEST_HEADER_SIZE; offset < firmware->size; offset += 2)
++		checksum ^= get_unaligned_le16(firmware->data + offset);
++	if (checksum)
++		goto invalid;
++
++	data = kmemdup(firmware->data, firmware->size, GFP_KERNEL);
++	if (data) {
++		*length = firmware->size;
++		dev_info(dev, "Selected RTL8188F %s image %s (%u bytes)\n",
++			 wowlan ? "WoWLAN" : "NIC", name, *length);
++	}
++	goto release;
++
++invalid:
++	dev_err(dev, "Invalid RTL8188F image %s\n", name);
++release:
++	release_firmware(firmware);
++	return data;
++}
++#endif
++
+ 
+ #if 0 /* FW tx packet write */
+ 	#define FW_DOWNLOAD_SIZE_8188F 8192
+@@ -1068,6 +1133,15 @@
+ 	struct debug_priv *pdbgpriv = &psdpriv->drv_dbg;
+ 	struct pwrctrl_priv *pwrpriv = adapter_to_pwrctl(padapter);
+ 
++#ifdef CONFIG_RTL8188F_TEST_FIRMWARE
++	u8 *test_image;
++
++	test_image = rtl8188f_get_test_firmware(padapter, bUsedWoWLANFw, &FirmwareLen);
++	if (!test_image)
++		return _FAIL;
++	pFirmwareBuf = test_image;
++#else
++
+ 
+ 	pFirmware = (PRT_FIRMWARE_8188F)rtw_zmalloc(sizeof(RT_FIRMWARE_8188F));
+ 
+@@ -1075,6 +1149,7 @@
+ 		rtStatus = _FAIL;
+ 		goto exit;
+ 	}
++#endif
+ 
+ 	{
+ 		u8 tmp_ps = 0, tmp_rf = 0;
+@@ -1097,6 +1172,7 @@
+ 	rtw_btcoex_PreLoadFirmware(padapter);
+ #endif
+ 
++#ifndef CONFIG_RTL8188F_TEST_FIRMWARE
+ #ifdef CONFIG_FILE_FWIMG
+ #ifdef CONFIG_WOWLAN
+ 	if (bUsedWoWLANFw)
+@@ -1175,6 +1251,7 @@
+ 
+ 	pFirmwareBuf = pFirmware->szFwBuffer;
+ 	FirmwareLen = pFirmware->ulFwLength;
++#endif
+ 
+ 	/* To Check Fw header. Added by tynli. 2009.12.04. */
+ 	pFwHdr = (PRT_8188F_FIRMWARE_HDR)pFirmwareBuf;
+@@ -1309,8 +1386,12 @@
+ 		);
+ 
+ exit:
++#ifdef CONFIG_RTL8188F_TEST_FIRMWARE
++	kfree(test_image);
++#else
+ 	if (pFirmware)
+ 		rtw_mfree((u8 *)pFirmware, sizeof(RT_FIRMWARE_8188F));
++#endif
+ 
+ 	rtl8188f_InitializeFirmwareVars(padapter);
+ 
+--- a/os_dep/linux/os_intfs.c
++++ b/os_dep/linux/os_intfs.c
+@@ -22,7 +22,9 @@
+ MODULE_AUTHOR("Realtek Semiconductor Corp.");
+ MODULE_VERSION(DRIVERVERSION);
+ 
+-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
++#if (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0))
++MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
++#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 4, 0))
+ MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
+ #endif
+ 
+@@ -1783,7 +1785,11 @@
+ 	}
+ 
+ 	_rtw_memcpy(adapter_mac_addr(padapter), sa->sa_data, ETH_ALEN); /* set mac addr to adapter */
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
++	eth_hw_addr_set(pnetdev, sa->sa_data); /* set mac addr to net_device */
++#else
+ 	_rtw_memcpy(pnetdev->dev_addr, sa->sa_data, ETH_ALEN); /* set mac addr to net_device */
++#endif
+ 
+ 	rtw_hal_set_hw_macaddr(padapter, sa->sa_data);
+ 
+@@ -2301,7 +2307,11 @@
+ 	/* alloc netdev name */
+ 	rtw_init_netdev_name(ndev, name);
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
++	eth_hw_addr_set(ndev, adapter_mac_addr(adapter));
++#else
+ 	_rtw_memcpy(ndev->dev_addr, adapter_mac_addr(adapter), ETH_ALEN);
++#endif
+ 
+ 	/* Tell the network stack we exist */
+ 
+@@ -3413,7 +3423,11 @@
+ 		rtw_mbid_camid_alloc(padapter, adapter_mac_addr(padapter));
+ #endif
+ 		rtw_init_wifidirect_addrs(padapter, adapter_mac_addr(padapter), adapter_mac_addr(padapter));
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
++		eth_hw_addr_set(pnetdev, adapter_mac_addr(padapter));
++#else
+ 		_rtw_memcpy(pnetdev->dev_addr, adapter_mac_addr(padapter), ETH_ALEN);
++#endif
+ 	}
+ #endif /*CONFIG_PLATFORM_INTEL_BYT*/
+ 
+@@ -4168,7 +4182,11 @@
+ 		rtw_mbid_camid_alloc(padapter, adapter_mac_addr(padapter));
+ #endif
+ 		rtw_init_wifidirect_addrs(padapter, adapter_mac_addr(padapter), adapter_mac_addr(padapter));
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
++		eth_hw_addr_set(pnetdev, adapter_mac_addr(padapter));
++#else
+ 		_rtw_memcpy(pnetdev->dev_addr, adapter_mac_addr(padapter), ETH_ALEN);
++#endif
+ #endif /* CONFIG_PLATFORM_INTEL_BYT */
+ 
+ 		rtw_clr_surprise_removed(padapter);
+--- a/os_dep/linux/mlme_linux.c
++++ b/os_dep/linux/mlme_linux.c
+@@ -412,7 +412,11 @@
+ 	mac[4] = 0x11;
+ 	mac[5] = 0x12;
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 15, 0)
++	eth_hw_addr_set(pnetdev, mac);
++#else
+ 	_rtw_memcpy(pnetdev->dev_addr, mac, ETH_ALEN);
++#endif
+ 
+ 
+ 	rtw_netif_carrier_off(pnetdev);
+--- a/os_dep/linux/ioctl_cfg80211.c
++++ b/os_dep/linux/ioctl_cfg80211.c
+@@ -3782,7 +3782,11 @@
+ }
+ #endif
+ 
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
++static int cfg80211_rtw_set_wiphy_params(struct wiphy *wiphy, int ifindex, u32 changed)
++#else
+ static int cfg80211_rtw_set_wiphy_params(struct wiphy *wiphy, u32 changed)
++#endif
+ {
+ #if 0
+ 	struct iwm_priv *iwm = wiphy_to_iwm(wiphy);
+@@ -4811,6 +4815,9 @@
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 8, 0))
+ 	struct wireless_dev *wdev,
+ #endif
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
++	int ifindex,
++#endif
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 36)) || defined(COMPAT_KERNEL_RELEASE)
+ 	enum nl80211_tx_power_setting type, int mbm)
+ #else
+@@ -4872,6 +4879,12 @@
+ static int cfg80211_rtw_get_txpower(struct wiphy *wiphy,
+ #if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 8, 0))
+ 	struct wireless_dev *wdev,
++#endif
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 17, 0)
++	int ifindex,
++#endif
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 14, 0)
++	unsigned int link_id,
+ #endif
+ 	int *dbm)
+ {
+@@ -7185,7 +7198,10 @@
+ #endif /* (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 8, 0)) */
+ 
+ static int cfg80211_rtw_set_monitor_channel(struct wiphy *wiphy
+-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 8, 0))
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 101)
++	, struct net_device *dev
++	, struct cfg80211_chan_def *chandef
++#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(3, 8, 0))
+ 	, struct cfg80211_chan_def *chandef
+ #else
+ 	, struct ieee80211_channel *chan
+--- a/os_dep/linux/rtw_radiotap.c
++++ b/os_dep/linux/rtw_radiotap.c
+@@ -18,7 +18,12 @@
+ #include <linux/export.h>
+ #include <net/cfg80211.h>
+ #include <net/ieee80211_radiotap.h>
++#include <linux/version.h>
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 12, 0)
++#include <linux/unaligned.h>
++#else
+ #include <asm/unaligned.h>
++#endif
+ 
+ /* function prototypes and related defs are in include/net/cfg80211.h */
+ 

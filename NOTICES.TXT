@@ -1,0 +1,45 @@
+RTL8192CU emulator
+------------------
+
+tools/third_party/rtl8192cu/sim8051.py and dis8051.py are from
+https://github.com/FlorianTyroller/rtl8192cu-fw at
+54be96102bbd7e8d206d9a5a4310d3e4c2f4a1e1.
+Copyright (c) 2026 Florian. The upstream MIT license is included as
+tools/third_party/rtl8192cu/LICENSE.
+
+Host driver patches
+-------------------
+
+The USB loader follows the GPL-2.0-only Linux rtl8xxxu driver. The
+receive-bounds patch targets the same driver. Relevant source files
+carry the following notices:
+
+  Copyright (c) 2014 - 2017 Jes Sorensen <Jes.Sorensen@gmail.com>
+  Copyright(c) 2007 - 2011 Realtek Corporation. All rights reserved.
+  Copyright (c) 2022 Bitterblue Smith <rtl8821cerfe2@gmail.com>
+
+The USB firmware-selection patch targets the Realtek RTL8188FU driver at
+https://github.com/libc0607/rtl8188fu-20230217, revision
+752b5fa05040b3f8a5271082a270224df19fb42d. The relevant files carry the
+following notices:
+
+  Copyright(c) 2007 - 2017 Realtek Corporation.
+  Copyright(c) 2007 - 2021 Realtek Corporation.
+  Copyright (c) 2003-2012, Jouni Malinen <j@w1.fi> (BSD)
+  Copyright (c) 2003-2016, Jouni Malinen <j@w1.fi> (BSD)
+  Copyright 2007 Andy Green <andy@warmcat.com> (GPLv2 or BSD)
+  Copyright 2009 Johannes Berg <johannes@sipsolutions.net> (GPLv2 or BSD)
+
+The SDIO qualification, download-trace, and FEL GPIO-wake patches
+target the Lindenis V536 Linux 4.9 tree, including its Realtek 8189FS
+driver, at https://github.com/lindenis-org/lindenis-v536-lichee-linux-4.9,
+revision 62e430a71305988c175539afca74e5c75d030ede. The relevant files carry
+the following notices:
+
+  Copyright(c) 2007 - 2017 Realtek Corporation.
+  Copyright (C) 2012 Maxime Ripard <maxime.ripard@free-electrons.com>
+  Copyright (c) 2019 Allwinner Technology Co., Ltd.
+
+These patches contain context from their GPL-licensed upstream files,
+which retain their respective notices and license terms. The firmware
+exception applies to the firmware.

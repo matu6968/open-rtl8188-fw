@@ -1,0 +1,26 @@
+#!/bin/busybox sh
+/bin/busybox --install -s /bin
+export PATH=/bin:/sbin:/usr/sbin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+mkdir -p /tmp /run
+echo "R9542 SDIO diagnostic ready"
+uname -a
+wlan=/sys/class/misc/sunxi-wlan/rf-ctrl
+if insmod /lib/modules/r9542_wifi_rail.ko enable_wifi_rail=1; then
+    echo 1 > "$wlan/power_state"
+    echo 1 > "$wlan/scan_device"
+fi
+for attempt in 1 2 3 4 5; do
+    set -- /sys/bus/sdio/devices/*/modalias
+    [ -r "$1" ] && break
+    sleep 1
+done
+for modalias in /sys/bus/sdio/devices/*/modalias; do
+    [ -r "$modalias" ] || continue
+    printf 'SDIO %s %s\n' "$modalias" "$(cat "$modalias")"
+done
+PS1='sdio> '
+export PS1
+exec /bin/sh -i

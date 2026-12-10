@@ -1,0 +1,101 @@
+--- a/drivers/net/wireless/rtl8189fs/hal/rtl8188f/rtl8188f_hal_init.c
++++ b/drivers/net/wireless/rtl8189fs/hal/rtl8188f/rtl8188f_hal_init.c
+@@ -18,6 +18,62 @@
+ #include "hal_com_h2c.h"
+ #include "hal8188f_fw.h"
+ 
++#include <linux/firmware.h>
++#include <asm/unaligned.h>
++
++#define RTL8188F_TEST_HEADER_SIZE 32
++#define RTL8188F_TEST_MAX_PAYLOAD 0x6000
++
++static char *fw_nic;
++module_param(fw_nic, charp, 0444);
++MODULE_PARM_DESC(fw_nic, "Select a validated RTL8188F NIC image from the firmware directory");
++
++static u8 *rtl8188f_get_test_nic(PADAPTER adapter, u32 *length)
++{
++	struct device *dev = dvobj_to_dev(adapter_to_dvobj(adapter));
++	const struct firmware *firmware;
++	size_t offset, payload_size;
++	u16 checksum = 0;
++	u8 *data = NULL;
++	int ret;
++
++	ret = request_firmware_direct(&firmware, fw_nic, dev);
++	if (ret) {
++		dev_err(dev, "Cannot load requested RTL8188F NIC image %s (%d)\n",
++			fw_nic, ret);
++		return NULL;
++	}
++
++	if (firmware->size <= RTL8188F_TEST_HEADER_SIZE + 2)
++		goto invalid;
++
++	payload_size = firmware->size - RTL8188F_TEST_HEADER_SIZE;
++	if (payload_size > RTL8188F_TEST_MAX_PAYLOAD || (payload_size & 1) ||
++	    get_unaligned_le16(firmware->data) != 0x88f1 ||
++	    firmware->data[2] != 0x10 ||
++	    get_unaligned_le16(firmware->data + 12) != payload_size)
++		goto invalid;
++
++	for (offset = RTL8188F_TEST_HEADER_SIZE; offset < firmware->size; offset += 2)
++		checksum ^= get_unaligned_le16(firmware->data + offset);
++	if (checksum)
++		goto invalid;
++
++	data = kmemdup(firmware->data, firmware->size, GFP_KERNEL);
++	if (data) {
++		*length = firmware->size;
++		dev_info(dev, "Selected RTL8188F NIC image %s (%u bytes)\n",
++			 fw_nic, *length);
++	}
++	goto release;
++
++invalid:
++	dev_err(dev, "Invalid RTL8188F NIC image %s\n", fw_nic);
++release:
++	release_firmware(firmware);
++	return data;
++}
++
+ #if 0 /* FW tx packet write */
+ 	#define FW_DOWNLOAD_SIZE_8188F 8192
+ #endif
+@@ -1057,6 +1113,7 @@
+ 	u8			*pucMappedFile = NULL;
+ 	PRT_FIRMWARE_8188F	pFirmware = NULL;
+ 	PRT_8188F_FIRMWARE_HDR		pFwHdr = NULL;
++	u8 *test_image = NULL;
+ 	u8			*pFirmwareBuf;
+ 	u32			FirmwareLen;
+ #ifdef CONFIG_FILE_FWIMG
+@@ -1172,8 +1229,17 @@
+ 		goto exit;
+ 	}
+ 
+-	pFirmwareBuf = pFirmware->szFwBuffer;
+-	FirmwareLen = pFirmware->ulFwLength;
++	if (fw_nic && !bUsedWoWLANFw) {
++		test_image = rtl8188f_get_test_nic(padapter, &FirmwareLen);
++		if (!test_image) {
++			rtStatus = _FAIL;
++			goto exit;
++		}
++		pFirmwareBuf = test_image;
++	} else {
++		pFirmwareBuf = pFirmware->szFwBuffer;
++		FirmwareLen = pFirmware->ulFwLength;
++	}
+ 
+ 	/* To Check Fw header. Added by tynli. 2009.12.04. */
+ 	pFwHdr = (PRT_8188F_FIRMWARE_HDR)pFirmwareBuf;
+@@ -1308,6 +1374,7 @@
+ 		);
+ 
+ exit:
++	kfree(test_image);
+ 	if (pFirmware)
+ 		rtw_mfree((u8 *)pFirmware, sizeof(RT_FIRMWARE_8188F));
+ 

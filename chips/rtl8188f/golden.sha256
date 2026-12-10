@@ -1,0 +1,6 @@
+# Built with SDCC 4.5.0 #15242. Paths are relative to the build directory.
+41d86e2f67620fc69dcd790189ece6cf2cd1662f75aa9999ec0a525206f600a8  diagnostics/heartbeat.bin
+25686ddb8a30be6cbc4fb927e7dd7833671bb4b40dd3674487b77367c14114b2  diagnostics/romdump.bin
+723b1ec42a1d3719570e8f36b52a4408b3616a2db1587fb9dca2e808bf0dd4f6  rtl8188f-source-boot.bin
+04914669b254b68c4965549bb3e1f448da886ea5bd1d819569334e5289afeb98  rtlwifi/rtl8188fufw.bin
+6670aa3d582c803a4b46beb9215f367cb2462b45cb595b44b4e7d38f98f4e7f8  usb-power/rtlwifi/rtl8188fufw.bin

@@ -1,0 +1,152 @@
+--- a/drivers/net/wireless/realtek/rtl8xxxu/core.c
++++ b/drivers/net/wireless/realtek/rtl8xxxu/core.c
+@@ -6157,15 +6157,23 @@
+ {
+ 	struct rtl8723bu_c2h *c2h = (struct rtl8723bu_c2h *)skb->data;
+ 	struct device *dev = &priv->udev->dev;
+-	int len;
+-
+-	len = skb->len - 2;
+-
+-	dev_dbg(dev, "C2H ID %02x seq %02x, len %02x source %02x\n",
+-		c2h->id, c2h->seq, len, c2h->bt_info.response_source);
+-
+-	switch(c2h->id) {
++	const unsigned int header_len = offsetofend(struct rtl8723bu_c2h, seq);
++	unsigned int len;
++
++	if (skb->len < header_len)
++		goto drop;
++
++	len = skb->len - header_len;
++	dev_dbg(dev, "C2H ID %02x seq %02x, len %u\n",
++		c2h->id, c2h->seq, len);
++
++	switch (c2h->id) {
+ 	case C2H_8723B_BT_INFO:
++		if (skb->len < offsetofend(struct rtl8723bu_c2h, bt_info.bt_info))
++			goto drop;
++		if (len < sizeof(c2h->bt_info))
++			break;
++
+ 		if (c2h->bt_info.response_source >
+ 		    BT_INFO_SRC_8723B_BT_ACTIVE_SEND)
+ 			dev_dbg(dev, "C2H_BT_INFO WiFi only firmware\n");
+@@ -6179,26 +6187,31 @@
+ 
+ 		break;
+ 	case C2H_8723B_BT_MP_INFO:
+-		dev_dbg(dev, "C2H_MP_INFO ext ID %02x, status %02x\n",
+-			c2h->bt_mp_info.ext_id, c2h->bt_mp_info.status);
+-		break;
++		if (len >= 2)
++			dev_dbg(dev, "C2H_MP_INFO ext ID %02x, status %02x\n",
++				c2h->bt_mp_info.ext_id, c2h->bt_mp_info.status);
++		goto drop;
+ 	case C2H_8723B_RA_REPORT:
+-		dev_dbg(dev,
+-			"C2H RA RPT: rate %02x, unk %i, macid %02x, noise %i\n",
+-			c2h->ra_report.rate, c2h->ra_report.sgi,
+-			c2h->ra_report.macid, c2h->ra_report.noisy_state);
++		if (!len)
++			goto drop;
++		if (len >= 3)
++			dev_dbg(dev,
++				"C2H RA RPT: rate %02x, unk %i, macid %02x, noise %i\n",
++				c2h->ra_report.rate, c2h->ra_report.sgi,
++				c2h->ra_report.macid, c2h->ra_report.noisy_state);
+ 		break;
+ 	default:
+-		dev_info(dev, "Unhandled C2H event %02x seq %02x\n",
+-			 c2h->id, c2h->seq);
+-		print_hex_dump(KERN_INFO, "C2H content: ", DUMP_PREFIX_NONE,
+-			       16, 1, c2h->raw.payload, len, false);
+-		break;
++		dev_dbg_ratelimited(dev, "Unhandled C2H event %02x seq %02x\n",
++				    c2h->id, c2h->seq);
++		goto drop;
+ 	}
+ 
+ 	skb_queue_tail(&priv->c2hcmd_queue, skb);
+-
+ 	schedule_work(&priv->c2hcmd_work);
++	return;
++
++drop:
++	dev_kfree_skb(skb);
+ }
+ 
+ static void rtl8188e_c2hcmd_callback(struct work_struct *work)
+@@ -6259,9 +6272,10 @@
+ 	struct rtl8xxxu_priv *priv = iter_data->priv;
+ 	struct rtl8xxxu_sta_info *sta_info;
+ 	struct ieee80211_rx_status *rx_status = iter_data->rx_status;
++	const u8 *vif_bssid = READ_ONCE(vif->bss_conf.bssid);
+ 	u8 *bssid = iter_data->bssid;
+ 
+-	if (!ether_addr_equal(vif->bss_conf.bssid, bssid))
++	if (!vif_bssid || !ether_addr_equal(vif_bssid, bssid))
+ 		return;
+ 
+ 	if (!(ether_addr_equal(vif->addr, hdr->addr1) ||
+@@ -6438,7 +6452,7 @@
+ 	__le32 *_rx_desc_le;
+ 	u32 *_rx_desc;
+ 	int drvinfo_sz, desc_shift;
+-	int i, pkt_len, urb_len, pkt_offset;
++	int i, pkt_len, urb_len, payload_offset, pkt_offset;
+ 
+ 	urb_len = skb->len;
+ 
+@@ -6459,8 +6473,13 @@
+ 
+ 		drvinfo_sz = rx_desc->drvinfo_sz * 8;
+ 		desc_shift = rx_desc->shift;
+-		pkt_offset = roundup(pkt_len + drvinfo_sz + desc_shift +
+-				     sizeof(struct rtl8xxxu_rxdesc24), 8);
++		payload_offset = sizeof(*rx_desc) + drvinfo_sz + desc_shift;
++		if (payload_offset > urb_len || pkt_len > urb_len - payload_offset) {
++			kfree_skb(skb);
++			return RX_TYPE_ERROR;
++		}
++
++		pkt_offset = roundup(payload_offset + pkt_len, 8);
+ 
+ 		/*
+ 		 * Only clone the skb if there's enough data at the end to
+@@ -6486,8 +6505,17 @@
+ 			rtl8723bu_handle_c2h(priv, skb);
+ 		} else {
+ 			struct ieee80211_hdr *hdr = (struct ieee80211_hdr *)skb->data;
+-
+-			if (rx_desc->phy_stats) {
++			const struct ieee80211_channel *channel;
++
++			channel = READ_ONCE(hw->conf.chandef.chan);
++			if (!channel || skb->len < sizeof(hdr->frame_control) ||
++			    ieee80211_is_ext(hdr->frame_control) ||
++			    skb->len < ieee80211_hdrlen(hdr->frame_control)) {
++				dev_kfree_skb(skb);
++				goto next_packet;
++			}
++
++			if (rx_desc->phy_stats && drvinfo_sz >= sizeof(*phy_stats)) {
+ 				priv->fops->parse_phystats(priv, rx_status, phy_stats,
+ 							   rx_desc->rxmcs, hdr,
+ 							   rx_desc->crc32 || rx_desc->icverr);
+@@ -6517,12 +6545,13 @@
+ 				rx_status->rate_idx = rx_desc->rxmcs;
+ 			}
+ 
+-			rx_status->freq = hw->conf.chandef.chan->center_freq;
+-			rx_status->band = hw->conf.chandef.chan->band;
++			rx_status->freq = channel->center_freq;
++			rx_status->band = channel->band;
+ 
+ 			ieee80211_rx_irqsafe(hw, skb);
+ 		}
+ 
++next_packet:
+ 		skb = next_skb;
+ 		if (skb)
+ 			skb_pull(next_skb, pkt_offset);

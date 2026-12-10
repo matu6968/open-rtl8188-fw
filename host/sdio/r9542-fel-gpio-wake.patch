@@ -1,0 +1,190 @@
+--- a/drivers/pinctrl/sunxi/pinctrl-sunxi.c
++++ b/drivers/pinctrl/sunxi/pinctrl-sunxi.c
+@@ -1226,18 +1226,20 @@
+ 	unsigned long idx = d->hwirq % PINS_PER_BANK;
+ 	struct irq_data *bank_irq_d = irq_get_irq_data(pctl->irq[bank]);
+ 
+-
++	/* The FEL diagnostic supports interrupt wake from suspend-to-idle. */
+ 	if (on) {
+ 		pctl->wake_mask[bank] |= BIT(idx);
+ #ifndef CONFIG_ARCH_SUN8IW8P1
+-		arisc_set_wakeup_source(SET_SEC_WAKEUP_SOURCE(bank_irq_d->hwirq,
+-							d->hwirq));
++		if (!of_machine_is_compatible("dreame,r9542-fel"))
++			arisc_set_wakeup_source(SET_SEC_WAKEUP_SOURCE(bank_irq_d->hwirq,
++									     d->hwirq));
+ #endif
+ 	} else {
+ 		pctl->wake_mask[bank] &= ~BIT(idx);
+ #ifndef CONFIG_ARCH_SUN8IW8P1
+-		arisc_clear_wakeup_source(SET_SEC_WAKEUP_SOURCE(bank_irq_d->hwirq,
+-							d->hwirq));
++		if (!of_machine_is_compatible("dreame,r9542-fel"))
++			arisc_clear_wakeup_source(SET_SEC_WAKEUP_SOURCE(bank_irq_d->hwirq,
++									       d->hwirq));
+ #endif
+ 	}
+ 
+--- a/drivers/misc/sunxi-rf/sunxi-wlan.c
++++ b/drivers/misc/sunxi-rf/sunxi-wlan.c
+@@ -17,6 +17,7 @@
+ #include <linux/err.h>
+ #include <linux/device.h>
+ #include <linux/delay.h>
++#include <linux/of.h>
+ #include <linux/of_gpio.h>
+ #include <linux/clk.h>
+ #include <linux/interrupt.h>
+@@ -417,6 +418,46 @@
+ __setup("wifi_mac=", set_wlan_mac_addr);
+ #endif
+ 
++static irqreturn_t sunxi_wlan_hostwake(int irq, void *data)
++{
++	struct device *dev = data;
++
++	pm_wakeup_event(dev, 0);
++	return IRQ_HANDLED;
++}
++
++static int sunxi_wlan_init_hostwake(struct device *dev, int gpio)
++{
++	bool fel = of_machine_is_compatible("dreame,r9542-fel");
++	int irq = gpio_to_irq(gpio);
++	int ret;
++
++	if (irq < 0)
++		return irq;
++
++	ret = device_init_wakeup(dev, true);
++	if (ret)
++		return ret;
++
++	if (fel) {
++		/* Linux 4.9 arms wake IRQs without enabling dedicated ones. */
++		ret = devm_request_irq(dev, irq, sunxi_wlan_hostwake,
++				       IRQF_TRIGGER_FALLING, dev_name(dev), dev);
++		if (ret)
++			goto disable_wakeup;
++	}
++
++	ret = dev_pm_set_wake_irq(dev, irq);
++	if (!ret)
++		return 0;
++
++	if (fel)
++		devm_free_irq(dev, irq, dev);
++disable_wakeup:
++	device_init_wakeup(dev, false);
++	return ret;
++}
++
+ static int sunxi_wlan_probe(struct platform_device *pdev)
+ {
+ 	struct pinctrl *pinctrl;
+@@ -653,17 +694,10 @@
+ 				&data->wakeup_enable) && (data->wakeup_enable == 0)) {
+ 			dev_warn(dev, "wakeup source is disabled!\n");
+ 		} else {
+-			ret = device_init_wakeup(dev, true);
+-			if (ret < 0) {
+-				dev_err(dev, "device init wakeup failed!\n");
+-				return ret;
+-			}
+-
+-			ret = dev_pm_set_wake_irq(dev, gpio_to_irq(data->gpio_wlan_hostwake));
+-			if (ret < 0) {
+-				dev_err(dev, "can't enable wakeup src for wlan_hostwake %d\n",
+-				data->gpio_wlan_hostwake);
+-				return ret;
++			ret = sunxi_wlan_init_hostwake(dev, data->gpio_wlan_hostwake);
++			if (ret) {
++				dev_err(dev, "cannot attach WLAN host-wake IRQ: %d\n", ret);
++				goto end;
+ 			}
+ 			data->wakeup_enable = 1;
+ 		}
+@@ -706,10 +740,15 @@
+ 	data->power_state = 0;
+ end:
+ 	if (ret != 0) {
++		if (data->wakeup_enable) {
++			dev_pm_clear_wake_irq(dev);
++			device_init_wakeup(dev, false);
++		}
+ 		for (i = 0; i < (wlan_data->power_num); i++)
+ 			devm_kfree(dev, data->wlan_power_name[i]);
+ 		devm_kfree(dev, data->wlan_power_name);
+ 		devm_kfree(dev, data);
++		wlan_data = NULL;
+ 		return ret;
+ 	}
+ 
+@@ -723,25 +762,26 @@
+ {
+ 	int i = 0;
+ 
+-	devm_kfree(&pdev->dev, wlan_data->wlan_power);
+-	for (i = 0; i < (wlan_data->power_num); i++)
+-		devm_kfree(&pdev->dev, wlan_data->wlan_power_name[i]);
+-	devm_kfree(&pdev->dev, wlan_data->wlan_power_name);
+-	devm_kfree(&pdev->dev, wlan_data);
+-
++	sysfs_remove_group(&sunxi_wlan_dev.this_device->kobj, &misc_attribute_group);
+ 	misc_deregister(&sunxi_wlan_dev);
+-	sysfs_remove_group(&(sunxi_wlan_dev.this_device->kobj),
+-			&misc_attribute_group);
+ 
+ 	if (!IS_ERR_OR_NULL(wlan_data->lpo))
+ 		clk_disable_unprepare(wlan_data->lpo);
+ 
+ 	if (wlan_data->wakeup_enable) {
+ 		dev_info(&pdev->dev, "Deinit wakeup source");
+-		device_init_wakeup(&pdev->dev, false);
+ 		dev_pm_clear_wake_irq(&pdev->dev);
++		device_init_wakeup(&pdev->dev, false);
+ 	}
+ 
++	devm_kfree(&pdev->dev, wlan_data->wlan_power);
++	for (i = 0; i < (wlan_data->power_num); i++)
++		devm_kfree(&pdev->dev, wlan_data->wlan_power_name[i]);
++	devm_kfree(&pdev->dev, wlan_data->wlan_power_name);
++	devm_kfree(&pdev->dev, wlan_data);
++
++	wlan_data = NULL;
++
+ 	return 0;
+ }
+ 
+--- a/drivers/net/wireless/rtl8189fs/os_dep/linux/sdio_intf.c
++++ b/drivers/net/wireless/rtl8189fs/os_dep/linux/sdio_intf.c
+@@ -17,6 +17,7 @@
+ #include <drv_types.h>
+ #include <hal_data.h>
+ #include <platform_ops.h>
++#include <linux/of.h>
+ 
+ #ifndef CONFIG_SDIO_HCI
+ #error "CONFIG_SDIO_HCI shall be on!\n"
+@@ -214,6 +215,10 @@
+ 	int err;
+ 	u32 status = 0;
+ 
++	/* The FEL platform driver owns the dedicated HOST_WAKE IRQ. */
++	if (of_machine_is_compatible("dreame,r9542-fel"))
++		return _SUCCESS;
++
+ 	if (oob_irq == 0) {
+ 		RTW_INFO("oob_irq ZERO!\n");
+ 		return _FAIL;
+@@ -247,6 +252,9 @@
+ 
+ static void gpio_hostwakeup_free_irq(PADAPTER padapter)
+ {
++	if (of_machine_is_compatible("dreame,r9542-fel"))
++		return;
++
+ 	wifi_free_gpio(oob_gpio);
+ 
+ 	if (oob_irq == 0)
