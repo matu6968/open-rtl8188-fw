@@ -1,14 +1,14 @@
 --- a/drivers/net/wireless/rtl8189fs/hal/rtl8188f/rtl8188f_hal_init.c
 +++ b/drivers/net/wireless/rtl8189fs/hal/rtl8188f/rtl8188f_hal_init.c
-@@ -1231,6 +1231,7 @@
- 
- 	if (fw_nic && !bUsedWoWLANFw) {
- 		test_image = rtl8188f_get_test_nic(padapter, &FirmwareLen);
+@@ -1256,6 +1256,7 @@
+ 		rtl8188f_cache_test_wowlan(padapter);
+ 	if (bUsedWoWLANFw ? fw_wowlan : fw_nic) {
+ 		test_image = rtl8188f_get_test_firmware(padapter, bUsedWoWLANFw, &FirmwareLen);
 +		pr_info("r9542-sdio: firmware request returned\n");
  		if (!test_image) {
  			rtStatus = _FAIL;
  			goto exit;
-@@ -1273,14 +1274,18 @@
+@@ -1298,14 +1299,18 @@
  		_8051Reset8188(padapter);
  	}
  
@@ -27,7 +27,7 @@
  		if (rtStatus != _SUCCESS)
  			continue;
  
-@@ -1353,7 +1358,9 @@
+@@ -1378,7 +1383,9 @@
  
  	_FWDownloadEnable(padapter, _FALSE);
  

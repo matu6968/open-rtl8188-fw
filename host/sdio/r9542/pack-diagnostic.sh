@@ -15,6 +15,7 @@ top=$(realpath -e -- "$2")
 stock=$(realpath -e -- "$1")
 fixtures=${RTL8188F_FIXTURES:-"$firmware/fixtures/local"}
 stock_nic=$(realpath -e -- "$fixtures/hal8188f_fw-files/mp_8188f_fw_nic.bin")
+source_wowlan=$(realpath -e -- "$firmware/build/rtl8188f/wowlan/rtlwifi/rtl8188fufw_wowlan.bin")
 source_nic=$(realpath -e -- "$firmware/build/rtl8188f/usb-power/rtlwifi/rtl8188fufw.bin")
 soc=/soc@03000000
 dtb="$top/diagnostic.dtb"
@@ -45,7 +46,7 @@ if [[ "$profile" == gpio-wake ]]; then
     fdtput "$dtb" "$soc/rtc@07000000" wakeup-source
 fi
 fdtput -t s "$dtb" / model "Dreame R9542 SDIO diagnostic"
-fdtput -t s "$dtb" /chosen bootargs "debug earlyprintk=sunxi-uart,0x05000000 console=ttyS0,115200 maxcpus=1 clk_ignore_unused loglevel=8 rdinit=/init"
+fdtput -t s "$dtb" /chosen bootargs "debug earlyprintk=sunxi-uart,0x05000000 console=ttyS0,115200 maxcpus=1 clk_ignore_unused loglevel=8 log_buf_len=4M rdinit=/init"
 fdtput -t s "$dtb" /chosen stdout-path "serial0:115200n8"
 fdtput -t s "$dtb" "$soc/uart@05000000" uart0_regulator ''
 fdtput -t x "$dtb" "$soc/sdmmc@04021000" max-frequency 17d7840
@@ -57,6 +58,7 @@ fdtput -t x "$dtb" "$soc/sdmmc@04021000" max-frequency 17d7840
     printf 'file /lib/modules/r9542_wifi_rail.ko %s 0644 0 0\n' "$top/stripped/r9542_wifi_rail.ko"
     printf 'file /lib/firmware/rtl8189fs-stock.bin %s 0644 0 0\n' "$stock_nic"
     printf 'file /lib/firmware/rtl8189fs-source.bin %s 0644 0 0\n' "$source_nic"
+    printf 'file /lib/firmware/rtl8189fs-source-wowlan.bin %s 0644 0 0\n' "$source_wowlan"
     printf 'file /usr/sbin/iw %s/armel/sbin/iw 0755 0 0\n' "$top"
     if [[ "$profile" == gpio-wake ]]; then
         for binary in wpa_supplicant wpa_cli; do

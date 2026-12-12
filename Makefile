@@ -1,6 +1,7 @@
 # Firmware build entry point. Select a chip with CHIP=<name>; each chip is a
 # directory under chips/ that provides a chip.mk.
 CHIP ?= rtl8188f
+VERSION := 1.0.0
 CHIP_DIR := chips/$(CHIP)
 
 ifeq ($(wildcard $(CHIP_DIR)/chip.mk),)

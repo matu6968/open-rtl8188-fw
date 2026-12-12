@@ -29,7 +29,7 @@ The relocatable code starts at `0x8390`, after the ROM's fixed rate tables.
 
 The opt-in [USB power qualification](power-qualification.md) uses revision
 5.2 and adds the reserved-page and inactive-power mailbox handlers. The
-WoWLAN differential fixtures and vendor-driver build are documented there.
+Wake on WLAN image and vendor-driver build are documented there.
 
 ```sh
 make check

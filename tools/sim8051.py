@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""8051 emulator profiles for the CUS image and the RTL8188FTV image.
+"""8051 emulator profiles for the CUS, RTL8188FTV and RTL8188E images.
 
 The opcode core is the interpreter in third_party/rtl8192cu/sim8051.py. This
 module does not change that file. A profile selects the load address, the
 halt slots, and what a fetch below the image does.
 
   python3 sim8051.py --chip 8188f IMAGE [--rom bootrom.bin] [--steps N]
+  python3 sim8051.py --chip 8188e IMAGE [--rom bootrom.bin] [--steps N]
   python3 sim8051.py --chip 8192cu IMAGE --script COMMANDS
 
-8188F fetches below 0x8000 are logged and returned from until --rom is
-given. They do not use the CUS helpers at 0x29D9 / 0x3754 / 0x2A7F / 0x2FD9.
+8188F fetches below 0x8000, and 8188E fetches below 0x4000, are logged and
+returned from until --rom is given. They do not use the CUS helpers at
+0x29D9 / 0x3754 / 0x2A7F / 0x2FD9.
 """
 import argparse
 import importlib.util
@@ -38,6 +40,20 @@ CHIPS = {
         'halt_slots': set(),
         'stubs': False,
     },
+    '8188e': {
+        'base': 0x4000,
+        'entry': 0x4000,
+        'sp': 0x07,
+        'sentinel': False,
+        'halt_slots': set(),
+        'stubs': False,
+    },
+}
+
+# Header signatures whose 32-byte prefix is not code. Mask is the chip nibble.
+HEADER_SIG = {
+    '8188f': 0x88F0,
+    '8188e': 0x88E0,
 }
 
 
@@ -188,9 +204,10 @@ def main():
     args = ap.parse_args()
 
     img = pathlib.Path(args.img).read_bytes()
-    if args.chip == '8188f' and len(img) >= 32:
+    header = HEADER_SIG.get(args.chip)
+    if header is not None and len(img) >= 32:
         sig = int.from_bytes(img[:2], 'little')
-        if sig & 0xFFF0 == 0x88F0:
+        if sig & 0xFFF0 == header:
             img = img[32:]
     rom = pathlib.Path(args.rom).read_bytes() if args.rom else None
     sim = Sim(img, chip=args.chip, rom=rom, rom_stop=args.rom_stop, base=args.base)

@@ -9,7 +9,7 @@ from firmware_image import CHECKSUM_SIZE, CODE_BASE, HEADER_SIZE, pack
 from ihxbin import parse_ihx
 
 
-def station_image(memory, subversion=1):
+def station_image(memory, subversion=1, category=chip.CATEGORY):
     if not memory or min(memory) != CODE_BASE:
         raise ValueError(f'linked station code must start at {CODE_BASE:#06x}')
     last = max(memory)
@@ -23,7 +23,7 @@ def station_image(memory, subversion=1):
 
     header = bytearray(HEADER_SIZE)
     header[0:2] = chip.SIGNATURE.to_bytes(2, 'little')
-    header[2] = chip.CATEGORY
+    header[2] = category
     header[4:6] = chip.VERSION.to_bytes(2, 'little')
     header[6] = subversion
 
@@ -38,9 +38,12 @@ def main():
     parser.add_argument('input', type=Path)
     parser.add_argument('output', type=Path)
     parser.add_argument('--subversion', type=int, choices=range(256), metavar='BYTE', default=1)
+    parser.add_argument('--wowlan', action='store_true',
+                        help='mark the image as one to load for Wake on WLAN')
     args = parser.parse_args()
+    category = chip.WOWLAN_CATEGORY if args.wowlan else chip.CATEGORY
     try:
-        image = station_image(parse_ihx(args.input.read_text()), args.subversion)
+        image = station_image(parse_ihx(args.input.read_text()), args.subversion, category)
     except ValueError as error:
         parser.error(str(error))
     args.output.write_bytes(image)

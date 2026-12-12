@@ -7,6 +7,7 @@
 #include "power.h"
 #include "rate.h"
 #include "rom.h"
+#include "wowlan.h"
 
 DATA_AT(iram_4c, 0x4c);
 DATA_AT(iram_4e, 0x4e);
@@ -46,8 +47,13 @@ void dispatch_firmware_interrupt(void)
     XDATA(TRACE_LOW) = 0x27;
     XDATA(TRACE_HIGH) = 0xb5;
     rom_snapshot_and_ack_fw_interrupts();
+#ifdef FW_PROFILE_WOWLAN
+    if (iram_4c & 0x08)
+        handle_wowlan_receive_interrupt();
+#else
     if (iram_4c & 0x02)
         handle_tx_report_interrupt();
+#endif
     if (iram_4c & 0x10)
         handle_host_mailbox_interrupt();
     if (iram_4c & 0x20)
@@ -70,10 +76,12 @@ void dispatch_firmware_interrupt(void)
         handle_beacon_power_release_interrupt();
     if (iram_4f & 0x02)
         handle_beacon_window_interrupt();
+#ifndef FW_PROFILE_WOWLAN
     if (iram_4f & 0x10)
         rom_process_primary_work();
     if (iram_4f & 0x20)
         handle_rate_feedback_interrupt();
+#endif
     XDATA(TRACE_LOW) = 0x28;
     XDATA(TRACE_HIGH) = 0xb5;
 }
@@ -84,14 +92,18 @@ void dispatch_extended_firmware_interrupt(void)
     XDATA(TRACE_LOW) = 0x21;
     XDATA(TRACE_HIGH) = 0xc2;
     rom_snapshot_and_ack_extended_fw_interrupts();
+#ifndef FW_PROFILE_WOWLAN
     if (iram_56 & 0x01)
         handle_beacon_template_event_interrupt();
+#endif
     if (iram_56 & 0x02)
         handle_beacon_watchdog_interrupt();
     if (iram_56 & 0x04)
         handle_beacon_notification_interrupt();
+#ifndef FW_PROFILE_WOWLAN
     if (iram_56 & 0x20)
         handle_beacon_template_window();
+#endif
     if (iram_57 & 0x01)
         handle_host_power_request_interrupt();
     if (iram_58 & 0x02)

@@ -7,6 +7,7 @@
 #include "power.h"
 #include "rom.h"
 #include "beacon_irq.h"
+#include "wowlan.h"
 
 #define BEACON_INTERRUPT_MASK 0x10
 
@@ -95,7 +96,11 @@ void handle_beacon_timer_interrupt(void)
         }
     }
 
+#ifdef FW_PROFILE_WOWLAN
+    service_wowlan_beacon();
+#else
     queue_firmware_work(1);
+#endif
     if ((XDATA(0x9204) & 1) &&
         (XDATA(BEACON_INTERRUPT_STATUS) & BEACON_INTERRUPT_MASK)) {
         disable_beacon_interrupts();

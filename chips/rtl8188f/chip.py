@@ -15,6 +15,7 @@ MAX_PAYLOAD = 0x8000
 # Download header fields written into station images.
 SIGNATURE = 0x88f1
 CATEGORY = 0x10
+WOWLAN_CATEGORY = 0x30
 VERSION = 5
 
 # XDATA bytes the heartbeat diagnostic writes A5, 5A and A5 to.

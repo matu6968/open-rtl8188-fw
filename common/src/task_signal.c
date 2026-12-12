@@ -1,11 +1,9 @@
 #include "mcs51_access.h"
-#include "xram.h"
-
-#include "kernel.h"
 
 #define TASK_COUNT 3
+#define TASK_STATUS_BASE 0x81
 
-/* Stock 0x8627. Task flags live in upper IDATA, separate from SP and DPTR.
+/* RTL8188F 0x8627 and RTL8188E 0x4327. Task flags live in upper IDATA.
  * The old bit 2 is reported to the caller. A valid task re-enables EA.
  */
 unsigned char signal_scheduler_task(unsigned char task)

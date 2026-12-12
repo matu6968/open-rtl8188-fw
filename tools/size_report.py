@@ -16,34 +16,44 @@ from paths import BUILD, CHIP
 RAM_AREAS = ('DSEG', 'OSEG', 'BSEG', 'ISEG', 'IABS')
 
 
-def module_sizes(build):
+def linked_modules(directory):
+    """Paths of the modules in an image, in link order.
+
+    A map lists them relative to the tree that built it.
+    """
+    root = BUILD
+    link_map = directory / 'station_firmware.map'
+    for parent in link_map.resolve().parents:
+        if parent.name == 'build':
+            root = parent.parent
+            break
+    text = link_map.read_text()
+    paths = re.findall(r'^(\S*[/\\]\w+\.rel)\s', text, re.M)
+    return [path for path in (root / name for name in dict.fromkeys(paths)) if path.exists()]
+
+
+def module_sizes(directory):
     """Code and constant bytes per linked module, in link order."""
-    text = (build / 'station_firmware.map').read_text()
-    names = re.findall(r'^\S*[/\\](\w+)\.rel\s', text, re.M)
-    names = list(dict.fromkeys(names))
     sizes = {}
-    for name in names:
-        rel = build / 'obj' / f'{name}.rel'
-        if not rel.exists():
-            continue
+    for rel in linked_modules(directory):
         areas = re.findall(r'^A (CSEG|CONST|HOME|GSINIT) size ([0-9A-F]+) ',
                            rel.read_text(), re.M)
-        sizes[name] = sum(int(size, 16) for _, size in areas)
+        sizes[rel.stem] = sum(int(size, 16) for _, size in areas)
     return sizes
 
 
-def bit_variables(build):
+def bit_variables(directory):
     """Linked modules in which the compiler placed bit variables.
 
     They land in internal RAM byte 0x20, where the RTL8188F boot ROM keeps the
     flags that route each interrupt to the downloaded firmware.
     """
     found = {}
-    for name in module_sizes(build):
-        rel = (build / 'obj' / f'{name}.rel').read_text()
-        for area, size in re.findall(r'^A (BSEG|BIT_BANK) size ([0-9A-F]+) ', rel, re.M):
+    for rel in linked_modules(directory):
+        for area, size in re.findall(r'^A (BSEG|BIT_BANK) size ([0-9A-F]+) ',
+                                     rel.read_text(), re.M):
             if int(size, 16):
-                found[name] = area
+                found[rel.stem] = area
     return found
 
 
@@ -70,11 +80,13 @@ def main():
 
     limit = chip.STATION_RAM_END - CODE_BASE
     failed = False
-    for label, directory in (('station', BUILD), ('power-save', BUILD / 'usb-power')):
+    for label, directory in (('station', BUILD), ('power-save', BUILD / 'usb-power'),
+                             ('wake', BUILD / 'wowlan')):
         size = payload_bytes(directory)
         line = f'{label:11} payload {size:6}  spare {limit - size:5}'
-        if args.reference:
-            old = payload_bytes(args.reference / directory.relative_to(BUILD))
+        reference = args.reference and args.reference / directory.relative_to(BUILD)
+        if reference and reference.is_dir():
+            old = payload_bytes(reference)
             line += f'  change {size - old:+6}'
         print(line)
         used = internal_ram(directory / 'station_firmware.map')
@@ -82,12 +94,11 @@ def main():
             print(f'{label}: static internal RAM {used} exceeds {chip.STATIC_IRAM_LIMIT} bytes',
                   file=sys.stderr)
             failed = True
-
-    bits = bit_variables(BUILD)
-    if bits:
-        print(f'compiler bit variables in {bits}: they overwrite internal RAM byte 0x20, '
-              'which routes interrupts', file=sys.stderr)
-        failed = True
+        bits = bit_variables(directory)
+        if bits:
+            print(f'{label}: compiler bit variables in {bits}: they overwrite internal RAM byte '
+                  '0x20, which routes interrupts', file=sys.stderr)
+            failed = True
 
     sizes = module_sizes(BUILD)
     old = module_sizes(args.reference) if args.reference else {}

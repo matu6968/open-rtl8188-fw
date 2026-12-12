@@ -8,6 +8,7 @@
 #include "power.h"
 #include "rom.h"
 #include "beacon_irq.h"
+#include "wowlan.h"
 
 /* Stock 0xc4c0. Return whether the retry budget remains. */
 unsigned char count_beacon_retry(void)
@@ -71,9 +72,11 @@ void handle_beacon_watchdog_interrupt(void)
 {
     if (XDATA(POWER_MODE))
         service_beacon_watchdog();
+#ifndef FW_PROFILE_WOWLAN
     if (XDATA(TEMPLATE_TX_MODE) & 1)
         start_beacon_template_watchdog();
     service_beacon_templates();
+#endif
 }
 
 void handle_beacon_notification_interrupt(void)
@@ -86,8 +89,10 @@ void handle_beacon_notification_interrupt(void)
             service_deferred_power_change();
         }
     }
+#ifndef FW_PROFILE_WOWLAN
     if (XDATA(TEMPLATE_STATE) == 1)
         service_beacon_templates();
+#endif
 }
 
 /* Stock 0xc79e. Only a station using one of the power modes needs to
@@ -97,12 +102,16 @@ void handle_beacon_missed_interrupt(void)
 {
     unsigned char media_controlled = XDATA(MEDIA_CONTROL) & 1;
 
+#ifdef FW_PROFILE_WOWLAN
+    ++XDATA(LINK_CHECK_BEACONS);
+#endif
     if (media_controlled && XDATA(0x85c0) == 2)
         return;
     if ((XDATA(POWER_MODE) || media_controlled) && XDATA(POWER_CURRENT) != 2)
         service_missed_beacon();
 }
 
+#ifndef FW_PROFILE_WOWLAN
 /* Stock 0xaaf7 and 0xc78b. Report the captured template beacon time. */
 void report_beacon_template_event(unsigned char reason) __reentrant
 {
@@ -136,3 +145,4 @@ void handle_beacon_template_event_interrupt(void)
     if ((XDATA(TEMPLATE_RX_MODE) & 1) && XDATA(0x92b4))
         report_beacon_template_event(7);
 }
+#endif

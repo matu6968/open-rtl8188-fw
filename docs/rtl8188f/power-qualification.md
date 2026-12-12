@@ -170,27 +170,48 @@ All five stock retries completed with a 90-second entry deadline.
 The measurements cover controller state and traffic recovery.
 The original USB capture and driver logs are retained with the local qualification artifacts.
 
-## WoWLAN reconstruction
+## Wake on WLAN
 
-`make check-wowlan` builds a uCsim fixture and compares these
-stages with USB vendor WoWLAN 15.2.
+`make station-wowlan-image` builds revision 5.3, which the driver loads to
+suspend. It follows USB vendor WoWLAN 15.2 and leaves more to the boot ROM.
 
-| Stock entry or range | Reconstructed behavior |
-| --- | --- |
-| `0x87aa` | H2C `0x88` page locations relative to the TX boundary |
-| `0x9cc4–0x9d2d` | H2C `0x81` remote-wake flag and offload decoding |
-| `0x9da5–0x9dfc` | H2C `0x80` RX filter setup, including magic and unicast bits at `0x0690` |
-| `0xa503–0xa528` | Classified receive matches and wake reasons at `0x01c7` |
-| `0xa66b–0xa6a3`, `0xca20` | Wake request and USB branch of the factory ROM's wake callback, with GTK validation disabled |
+| Stock entry | Behavior | Source |
+| --- | --- | --- |
+| `0x9d91`, `0x9cba`, `0x87aa` | H2C `0x80`, `0x81` and `0x88`: wake settings, start and stop, report page | `wowlan_command.c` |
+| `0x9b9a`, `0x9ebb` | Pausing the RX DMA, and the report the driver reads on resume | `wowlan_arm.c` |
+| `0xa3e3`, `0xbb9a`, `0xbf17` | Inspecting received packets: wake matches, ARP and EAPOL | `wowlan_receive.c` |
+| `0xb533`, `0xba28` | Group key renewal | `wowlan_key.c` |
+| `0xca20`, `0xc7cd` | Wake signal, and loss of the access point | `wowlan_wake.c` |
 
-A downloadable source WoWLAN image still needs startup and reserved-page
-handoff, RX DMA and interrupt dispatch, integration of the USB wake
-callback, and disarm and resume handling. The fixture establishes the behavior of the routines
-above using synthetic register state.
+ARP replies, the group key reply, keep-alive frames and the AES and SHA-1
+operations are the ROM's. Vendor 15.2 replaces some of these with routines in RAM,
+selected by bits that startup sets at `0x84a2` and `0x84a3`. This image clears the
+bits, since it does not have those routines.
+
+It differs from 15.2 in what it accepts:
+
+- It ignores packets with a CRC or ICV error, and on a protected network acts on
+  key and ARP frames only if they were encrypted.
+- It installs a renewed group key only if the unwrapped key data has the expected
+  header and the frame's replay counter is new. Otherwise it wakes the host.
+- It does not reinstall a key that is already in use.
+- It wakes the host to renew anything but a single CCMP group key. This includes
+  TKIP group keys and networks with protected management frames.
+- After losing the access point without permission to wake the host, it tells the
+  driver so on resume.
+
+It does not answer ARP requests on TKIP networks, or IPv6 neighbour solicitations.
+
+The driver takes its transmit packet counter from the report. A report with a
+counter that is too low would reuse packet numbers, so `make check-wowlan`
+compares it to 15.2's after each test. That check sends both images the same
+commands and packets, on a model of the controller in `wowlan_sim.py`. The chip
+does the cryptography in hardware, which the model replaces.
 
 ## Comparison inputs
 
-Install SDCC, its `ucsim_51` simulator, and Python 3 for the offline checks.
+Install SDCC, its `ucsim_51` simulator, and Python 3 with the `cryptography`
+module for the offline checks.
 The Python emulator core is bundled with the [third-party notices](../../NOTICES.TXT).
 Place the following inputs under `fixtures/local/` or set
 `RTL8188F_FIXTURES` to an absolute path. Copy the USB 4.0 file from a
@@ -305,7 +326,9 @@ and left the RTC count unchanged. The association was present after
 resume in every trial. With source 5.2 running and Linux awake, driving
 the radio's GPIO0 low pulled host PL6 low and incremented IRQ 28 once.
 Restoring GPIO0 high returned PL6 to its idle level without another
-interrupt. The source 5.2 WoWLAN handoff remains unqualified.
+interrupt. These trials predate the source wake image; see
+[qualification status](../../QUALIFICATION.md#wake-on-wlan-with-source-53-sdio) for current
+results.
 
 The RAM build verifies suspend-to-idle. Retail deep suspend runs through
 the stock secure monitor and ARISC firmware and has yet to be verified

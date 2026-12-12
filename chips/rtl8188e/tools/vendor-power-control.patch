@@ -1,0 +1,59 @@
+diff --git a/core/rtw_debug.c b/core/rtw_debug.c
+index d9752bb..7122ce0 100644
+--- a/core/rtw_debug.c
++++ b/core/rtw_debug.c
+@@ -4467,6 +4467,29 @@ int proc_get_ps_info(struct seq_file *m, void *v)
+ 	return 0;
+ }
+ 
++/* "1 <mode>" sets linked power saving, "2 <mode>" idle power saving. */
++ssize_t proc_set_ps_info(struct file *file, const char __user *buffer, size_t count, loff_t *pos, void *data)
++{
++	struct net_device *dev = data;
++	_adapter *padapter = (_adapter *)rtw_netdev_priv(dev);
++	char tmp[8] = {0};
++	int kind, mode, ret = -EINVAL;
++
++	if (count >= sizeof(tmp))
++		return -EINVAL;
++	if (!buffer || copy_from_user(tmp, buffer, count))
++		return -EFAULT;
++	if (sscanf(tmp, "%d %d", &kind, &mode) != 2)
++		return -EINVAL;
++
++	if (kind == 1)
++		ret = rtw_pm_set_lps(padapter, mode);
++	else if (kind == 2)
++		ret = rtw_pm_set_ips(padapter, mode);
++
++	return ret ? -EINVAL : count;
++}
++
+ #ifdef CONFIG_WMMPS_STA	
+ int proc_get_wmmps_info(struct seq_file *m, void *v)
+ {
+diff --git a/include/rtw_debug.h b/include/rtw_debug.h
+index f0dfab0..154a07b 100644
+--- a/include/rtw_debug.h
++++ b/include/rtw_debug.h
+@@ -450,6 +450,7 @@ ssize_t proc_set_new_bcn_max(struct file *file, const char __user *buffer, size_
+ 
+ #ifdef CONFIG_POWER_SAVING
+ int proc_get_ps_info(struct seq_file *m, void *v);
++ssize_t proc_set_ps_info(struct file *file, const char __user *buffer, size_t count, loff_t *pos, void *data);
+ #ifdef CONFIG_WMMPS_STA	
+ int proc_get_wmmps_info(struct seq_file *m, void *v);
+ ssize_t proc_set_wmmps_info(struct file *file, const char __user *buffer, size_t count, loff_t *pos, void *data);
+diff --git a/os_dep/linux/rtw_proc.c b/os_dep/linux/rtw_proc.c
+index 84fa928..4398322 100644
+--- a/os_dep/linux/rtw_proc.c
++++ b/os_dep/linux/rtw_proc.c
+@@ -3583,7 +3583,7 @@ const struct rtw_proc_hdl adapter_proc_hdls[] = {
+ 	RTW_PROC_HDL_SSEQ("kfree_thermal", proc_get_kfree_thermal, proc_set_kfree_thermal),
+ #endif
+ #ifdef CONFIG_POWER_SAVING
+-	RTW_PROC_HDL_SSEQ("ps_info", proc_get_ps_info, NULL),
++	RTW_PROC_HDL_SSEQ("ps_info", proc_get_ps_info, proc_set_ps_info),
+ #ifdef CONFIG_WMMPS_STA
+ 	RTW_PROC_HDL_SSEQ("wmmps_info", proc_get_wmmps_info, proc_set_wmmps_info),
+ #endif /* CONFIG_WMMPS_STA */	

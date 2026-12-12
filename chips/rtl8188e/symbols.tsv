@@ -1,0 +1,108 @@
+address	name	status	contract
+0000	rom_reset	rom	LJMP 0x26E4.
+11bd	rom_read_efuse_to_tx_packet	rom	Reads the physical eFuse map and copies it through the TX packet buffer.
+2030	rom_divide_u16	rom	Divides R6:R7 by R4:R5 and returns the quotient in R6:R7.
+20da	rom_store_inline_u32	rom	Stores four literal bytes after its call to XDATA at DPTR.
+2128	rom_read_radio_register	rom	RF read sequence with path and register staged at XDATA 0x8532 and 0x8533.
+26e4	rom_startup	rom	Clears internal RAM from 0x7F down, then writes 2048 XDATA zeros from 0x8000.
+29c5	rom_init_llt	rom	Initializes the hardware linked-list table at the host buffer boundary.
+2b27	rom_read_efuse_byte	rom	R6:R7 is the fuse offset. R3:R2:R1 is the destination. R7 returns 1 on success.
+2bed	rom_copy_p2p_control	rom	Generic memory copy. The P2P wrapper copies one XDATA byte to 0x8141.
+2d5c	rom_read_indirect_register	rom	R6:R7 is the register address. Reads into XDATA 0x85B9–0x85BC.
+2da7	rom_initialize_controller_tables	rom	Sets the controller table pointers in XDATA.
+2ea2	rom_write_indirect_register	rom	R6:R7 is the register address. Writes from XDATA 0x85BB–0x85BE.
+31ea	rom_efuse_patch_section	rom	Decodes an ordinary or extended eFuse section header.
+3206	rom_delay_ms	rom	R6:R7 supplies the number of millisecond waits.
+321e	rom_store_r5_at_r7	rom	Writes R5 to XDATA 0x00:R7 with EA held off, then calls 0x32BB.
+3277	rom_reset_mcu_peripheral_sfrs	rom	Resets the peripheral interrupt enables and IRAM gate.
+3292	rom_firmware_ready	rom	Returns R7=1 when XDATA 0x0080 bit 1 (MCU_FW_DL_READY) is set.
+32aa	rom_delay	rom	R6:R7 is the iteration count.
+4000	fw_reset	firmware	Reset vector of the downloaded image. LJMP 0x459B.
+414d	schedule_next_task	shared	Selects the next runnable task and rearranges the active stack.
+41dd	seed_scheduler_frames	source	Initializes the scheduler frames, timer and task-zero return address.
+4215	register_scheduler_task	shared	Inserts a two-byte task return frame. Task selector in R7.
+429e	remove_scheduler_task	shared	Removes a registered task. The active-task path tail-calls the scheduler.
+4327	signal_scheduler_task	shared	Sets the task's event bit and restores its runnable flag when applicable.
+434e	wait_scheduler_event	shared	Waits for an event or a counter under the scheduler.
+4549	switch_walker	firmware	Keil 3-byte switch walker. Pops its return address into DPTR.
+45d9	apply_init_table	shared	Walks the init records at 0x461E. A 0x00 opcode ends the walk.
+4635	dispatch_system_interrupt	source	ROM-routed system interrupt wrapper, status ack and trace.
+4684	snapshot_system_interrupts	source	Snapshots masked page-zero interrupt status and acknowledges it.
+46be	dispatch_firmware_interrupt	source	Primary firmware interrupt dispatch and acknowledgment.
+475a	handle_host_mailbox_interrupt	source	Captures host mailboxes and signals task two.
+475f	queue_host_work	source	Posts a work flag and signals task two.
+476d	handle_beacon_timeout_interrupt	source	Reloads the primary beacon timer when its window is enabled.
+47b0	handle_beacon_timeout_clear	source	Acknowledges timeout and clears the station timing inhibitors.
+47de	handle_beacon_power_release	source	Releases the beacon inhibitor and retries the pending state.
+47f6	dispatch_extended_interrupt	source	Extended firmware interrupt dispatch and acknowledgment.
+489e	handle_beacon_watchdog_interrupt	source	Services station misses and the reserved template timer.
+490c	program_beacon_timer	source	Packs and starts either of the station beacon timers.
+49ce	set_station_timing_value	source	Updates station timing and optional MAC register mirrors.
+4b21	request_station_transition	source	Sequences station transitions and publishes status.
+4d32	prepare_state_fourteen	source	Submits a power-save null frame when MACID 0 is active.
+4d77	reset_station_mac	source	Reinitializes MAC state through ROM indirect register operations.
+4df6	prepare_state_six	source	Submits an awake null frame when MACID 0 is active.
+4ec7	send_station_power_template	source	Programs the reserved null frame and triggers the management queue.
+4f80	resume_beacon_receive	source	Rearms the beacon receive window and sends the awake null frame.
+4ff8	check_boot_efuse	source	Checks the boot eFuse marker and optional format bytes.
+50f6	fw_entry	firmware	Address pushed by startup and entered with RET. First firmware code after the table.
+5131	publish_firmware_ready	source	Clears host mailbox flags and publishes MCU_WINT_INIT_READY.
+5143	finish_firmware_startup	source	Enables IRQs, waits on analog readiness, and prepares to exit task zero.
+5164	initialize_station_defaults	source	Initializes station, timing and interface state.
+517a	update_active_macid	source	Updates the MACID bitmap and publishes the highest active ID plus one.
+5217	reset_p2p_offload	source	Clears P2P flags and resets owner and client state.
+5235	configure_p2p_offload	source	H2C 0x24 applies the P2P offload control byte.
+53a5	set_p2p_state	source	Sequences the owner CTWindow and NoA state transitions.
+55c7	handle_beacon_timer_interrupt	source	Captures TSF, refreshes the window, and runs the template watchdog.
+56b2	apply_template_schedule	source	Applies timer settings and switches to or from state 8.
+57e3	quiesce_station_mac	source	Drains TX and disables the MAC after programming the indirect registers.
+5a00	apply_io_register_record	source	Applies byte, word and dword initialization records to device registers.
+5b31	execute_io_packet	source	Executes initialization records in the TX packet buffer.
+5db7	program_radio_register	source	Writes a staged RF value to the selected radio register.
+5df1	drain_station_tx_queues	source	Waits for hardware TX queues and restores TXPAUSE after success or timeout.
+5e61	send_station_qos_null	source	Submits the reserved QoS null frame with its PM bit set.
+5ee7	prepare_template_descriptor	source	Selects a TX page and updates the reserved descriptor.
+5fa9	send_station_pspoll	source	Submits the reserved PS-Poll when the management queue is idle.
+5ffa	initialize_controller	source	Initializes controller masks and chip selector.
+611e	run_maintenance_worker	source	Services idle, deferred timing and initialization offload before each yield.
+6168	service_deferred_transition	source	Applies deferred station timing after the media and TBTT checks.
+617d	handle_beacon_window_interrupt	source	Arms timer two or retries the power transition on notification.
+61ad	service_idle_transition	source	Checks MAC state and enters idle when the host link permits it.
+626e	handle_state_six_completion	source	Updates the transition state after TX completion.
+6296	handle_state_fourteen_completion	source	Completes state fourteen and retries the pending request when enabled.
+62cf	rearm_station_beacon	source	Clears and restarts the pending receive-window timer.
+6305	retry_station_beacon_power	source	Retries the station power state after a queue interrupt.
+6452	apply_power_mode	source	H2C 0x20 decodes timing options and configures station power state.
+65d7	configure_beacon_template	source	H2C 0x26 updates template timing and power flags.
+66e7	dispatch_host_command	source	Implements all ten command IDs in the switch table at 0x66F5.
+67a2	set_tsf_reset_request	source	H2C 0xC0 writes the two request bytes.
+67de	run_host_worker	source	Task two waits for work, drains H2C and C2H, and yields again.
+687d	collect_host_mailboxes	source	Copies ready H2C slots into the ten-entry ring.
+69af	flush_controller_event	source	Sends one queued C2H event when the host mailbox is available.
+6a16	queue_controller_event	source	Copies one 15-byte C2H event into the ring.
+6b6c	handle_template_timer_interrupt	source	Processes the template timer and countdown.
+6b93	handle_beacon_receive_interrupt	source	TSF reset, P2P receive timing, and template restoration.
+6bdb	configure_template_schedule	source	H2C 0x27 sets the period and timer state for timed templates.
+6c13	service_p2p_media_event	source	Opens or closes the owner window depending on TBTT.
+6c2e	handle_p2p_window_end	source	Ends the P2P receive window and handles the client timer.
+6cf1	update_station_interrupt_window	source	Programs the station lead and early-interrupt interval.
+6dc3	handle_host_power_interrupt	source	Reads and applies the host power request from the extended interrupt.
+6e60	handle_p2p_window_start	source	Starts the P2P receive window and retries the client transition.
+6f8a	request_efuse_report	source	H2C 0x12 reads five eFuse offsets and queues a reply.
+6f9d	unpack_efuse_patch	source	Expands programmed eFuse words into the logical patch section.
+70a1	apply_efuse_io_patch	source	Applies PHY, RF and I/O patches from the logical eFuse records.
+72ca	run_init_offload	source	Services mailbox requests while software initialization offload is enabled.
+7355	set_reserved_pages	source	H2C 0x00 updates seven page offsets.
+73ad	apply_media_status	source	H2C 0x01 changes active MACIDs and resets station zero when it disconnects.
+7423	set_station_control_flag	source	H2C 0x14 updates bit zero at XDATA 0x81BE.
+7432	set_station_option	source	H2C 0x25 stores a byte at XDATA 0x81AE.
+7485	await_analog_startup	source	Polls analog status and reports a 5,000-iteration timeout.
+7511	snapshot_firmware_interrupts	source	Snapshots and acknowledges FWISR.
+753e	snapshot_extended_interrupts	source	Snapshots and acknowledges FTISR.
+757b	handle_beacon_timing_interrupt	source	Updates station timing and dispatches DTIM and buffered traffic.
+759e	handle_beacon_power_interrupt	source	Rearms the receive window or sends PS-Poll.
+75ba	handle_tx_queue_power_interrupt	source	Retries station power after the TX queue interrupt.
+76e7	complete_tsf_reset	source	Processes the first port's pending TSF reset request.
+76fd	await_idle_power_request	source	Waits for the controller to clear its idle request.
+77f5	track_beacon_delay	source	Builds the beacon TSF delta histogram and updates the receive window.
+7a58	program_power_template	source	Applies the power bit and TX rate to the reserved null descriptor.

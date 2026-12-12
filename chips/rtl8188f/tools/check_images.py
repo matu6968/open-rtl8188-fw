@@ -14,11 +14,11 @@ def linked_code(path):
     return bytes(memory.get(address, 0) for address in range(CODE_BASE, max(memory) + 1))
 
 
-def check_station(directory, subversion):
+def check_station(directory, subversion, name='rtl8188fufw.bin', category=chip.CATEGORY):
     link = directory / 'station_firmware.ihx'
-    image = directory / 'rtlwifi' / 'rtl8188fufw.bin'
+    image = directory / 'rtlwifi' / name
     header, payload = unpack(image.read_bytes())
-    expected = (chip.SIGNATURE.to_bytes(2, 'little') + bytes((chip.CATEGORY, 0))
+    expected = (chip.SIGNATURE.to_bytes(2, 'little') + bytes((category, 0))
                 + chip.VERSION.to_bytes(2, 'little') + bytes((subversion, 0)))
     assert header[:8] == expected, image
     assert len(payload) <= chip.STATION_RAM_END - CODE_BASE, image
@@ -30,5 +30,6 @@ def check_station(directory, subversion):
 if __name__ == '__main__':
     check_station(BUILD, 1)
     check_station(BUILD / 'usb-power', 2)
+    check_station(BUILD / 'wowlan', 3, 'rtl8188fufw_wowlan.bin', chip.WOWLAN_CATEGORY)
     assert (BUILD / 'rtl8188f-source-boot.bin').read_bytes() == linked_code(BUILD / 'source_boot.ihx')
     print('Boot diagnostic matches its linked payload')

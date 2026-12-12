@@ -51,7 +51,9 @@ void run_maintenance_worker(void)
         EA = 1;
 
         service_periodic_diagnostics();
+#ifndef FW_PROFILE_WOWLAN
         service_periodic_radio();
+#endif
         schedule_next_task();
         __asm
 _maintenance_resumed = .

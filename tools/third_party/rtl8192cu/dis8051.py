@@ -257,9 +257,11 @@ def vector_seeds(img, base):
     return slots, targets
 
 
-def descend(img, base, seeds, walkers):
+def descend(img, base, seeds, walkers, *, inline_literals=None):
     """Recursive descent. Returns (insns, tables, funcs, conflicts).
-    tables: {tbl_start: (targets, end)}"""
+    tables: {tbl_start: (targets, end)}. Inline literal helpers return
+    after the specified number of bytes at the call's return address."""
+    inline_literals = inline_literals or {}
     insns, tables, funcs = {}, {}, set()
     owner = {}                                  # byte addr -> insn start
     conflicts = 0
@@ -299,7 +301,7 @@ def descend(img, base, seeds, walkers):
             if kind == 'call':
                 funcs.add(ins.target)
                 stack.append(ins.target)
-                a = nxt
+                a = nxt + inline_literals.get(ins.target, 0)
                 continue
             if kind in ('jump', 'branch'):
                 edge = (a, ins.target)

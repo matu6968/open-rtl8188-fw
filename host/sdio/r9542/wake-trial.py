@@ -13,10 +13,12 @@ parser.add_argument("mode", choices=("rtc", "magic", "wrong-mac"))
 parser.add_argument("--mac")
 parser.add_argument("--source")
 parser.add_argument("--broadcast")
+parser.add_argument("--delay", type=int, default=15, help="seconds asleep before the packet")
+parser.add_argument("--rtc", type=int, default=45, help="seconds before the fallback alarm")
 parser.add_argument("--log", type=Path, required=True)
 parser.add_argument("--serial", default="/dev/ttyACM0")
 a = parser.parse_args()
-rtc = 12 if a.mode == "rtc" else 45
+rtc = 12 if a.mode == "rtc" else a.rtc
 if a.mode != "rtc":
     if not a.source or not a.broadcast:
         parser.error("Provide --source and --broadcast for a packet trial")
@@ -61,7 +63,7 @@ try:
                 if b"\nR9542-suspend-evidence-end\r\n" in output:
                     break
             if (a.mode != "rtc" and sent is None and begin is not None
-                    and finish is None and time.monotonic() - begin >= 15):
+                    and finish is None and time.monotonic() - begin >= a.delay):
                 with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
                     sender.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
                     sender.bind((a.source, 0))

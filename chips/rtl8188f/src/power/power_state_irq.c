@@ -7,6 +7,7 @@
 #include "power.h"
 #include "rom.h"
 #include "beacon_irq.h"
+#include "wowlan.h"
 
 /* Stock 0xc48b. Acknowledge a nonempty timeout and consume its power gate. */
 static void acknowledge_pending_beacon_timeout(void)
@@ -94,7 +95,11 @@ void handle_host_power_request_interrupt(void)
 }
 
 /* Stock 0xc1c8. Complete a pending state-6 transition. */
+#ifdef FW_PROFILE_WOWLAN
+static void complete_state_6_transition(void)
+#else
 void handle_state_6_completion_interrupt(void)
+#endif
 {
     unsigned char flags = XDATA(POWER_FLAGS);
 
@@ -110,6 +115,15 @@ void handle_state_6_completion_interrupt(void)
     }
     service_deferred_power_change();
 }
+
+#ifdef FW_PROFILE_WOWLAN
+/* The interrupt also reports null frames that probe the access point. */
+void handle_state_6_completion_interrupt(void)
+{
+    complete_state_6_transition();
+    confirm_link_check(1);
+}
+#endif
 
 /* Stock 0xc1eb. A pending state-14 change and template notifications
  * share an interrupt. The two template slot layouts are independent.
@@ -130,8 +144,12 @@ void handle_state_14_completion_interrupt(void)
         if (XDATA(POWER_MODE))
             service_deferred_power_change();
     }
+#ifdef FW_PROFILE_WOWLAN
+    confirm_link_check(2);
+#else
     if (XDATA(POWER_STATE_STATUS) & 2) {
         complete_beacon_template_tx();
         complete_beacon_template_rx();
     }
+#endif
 }

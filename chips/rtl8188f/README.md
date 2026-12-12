@@ -19,8 +19,8 @@ same image, `rtl8188fufw.bin`, so there is no separate RTL8189F source.
 | `src/beacon` | Missed beacons and beacon templates. |
 | `src/rate` | Rate adaptation and the ROM rate tables. |
 | `src/station` | Station defaults, media status and eFuse report. |
+| `src/wowlan` | Wake on WLAN. |
 | `diag/` | Diagnostics, probes and emulator-only code. Not part of the station images. |
-| `experimental/` | Wake on WLAN. Not part of the station images. |
 | `tools/` | Differential tests, the USB loader and the Ghidra script. |
 | `symbols.tsv` | Names for stock firmware and ROM addresses. |
 
@@ -30,10 +30,17 @@ same image, `rtl8188fufw.bin`, so there is no separate RTL8189F source.
 | --- | --- | --- | --- |
 | `make station-image` | 5.1 | 23238 bytes | 1338 bytes |
 | `make station-power-image` | 5.2 | 23248 bytes | 1328 bytes |
+| `make station-wowlan-image` | 5.3 | 15574 bytes | 9002 bytes |
 
 The ROM reads firmware RAM only up to CODE `0xdfff`, which limits the payload to
 24576 bytes. For comparison, the stock 4.0 payload is 20988 bytes. The 5.2
 profile compiles the mailbox routes with `FW_PROFILE_POWER_SAVE`.
+
+5.3 is the Wake on WLAN image. The vendor driver loads it to suspend and puts the
+running image back on resume. Its header has category `0x30`, which the driver
+patches require. It leaves out rate adaptation and beacon templates, and compiles
+the modules it changes with `FW_PROFILE_WOWLAN`. See
+[Wake on WLAN](../../docs/rtl8188f/power-qualification.md#wake-on-wlan).
 
 ## Code size
 
@@ -77,8 +84,8 @@ variable.
 - After a change that should only affect code generation, run
   `make check-equivalence REF=<commit>`. It compares the XDATA access order of
   both builds in an emulator, and lists the entry points it covered.
-- Run `make check check-wowlan` with the reference inputs. These are emulator
-  tests; qualify behaviour changes on hardware too.
+- Run `make check` with the reference inputs, or `make check-wowlan` for Wake on
+  WLAN alone. These are emulator tests; qualify behaviour changes on hardware too.
 - Names in `regs.h`, `xram.h` and `rom.inc` come from the recovered code or the
   vendor headers. Leave an address numeric until its purpose is known.
 
@@ -88,21 +95,31 @@ variable.
 (default `192.168.2.1`, reached over SSH as root, with `iperf3` installed and a
 `wwan` network for the AP tests). It covers cold starts, throughput against
 stock, recovery, a soak with group rekeys, idle, TKIP and WEP, router reboots,
-suspend, AP mode, and power saving of the 5.2 image on the patched vendor driver.
+suspend, AP mode, and, on the patched vendor driver, power saving of the 5.2
+image and Wake on WLAN.
 It asks for each replug, saves results as it goes and resumes where it stopped.
 
 ```sh
-make station-image station-power-image
+make station-image station-power-image station-wowlan-image
 chips/rtl8188f/tools/build-vendor-module.sh /path/to/rtl8188fu-20230217
 sudo python3 chips/rtl8188f/tools/qualify.py --dry-run --suspend-tests
 sudo python3 chips/rtl8188f/tools/qualify.py --smoke
 sudo python3 chips/rtl8188f/tools/qualify.py --suspend-tests
 ```
 
+Plug in only the adapter under test, and give a second adapter its own results
+with `--label NAME`. Two runs cannot share a computer or router: the suite swaps
+drivers, suspends the machine and reconfigures the access point.
+
 Results are written under `build/qual/rtl8188f/`, which `make clean` keeps. If a
 run is interrupted, `--restore` undoes its changes to the computer and router.
 AP mode runs last because an earlier AP test of this chip ended in a host kernel
-panic. Wake on WLAN is not covered: the source images do not implement it.
+panic.
+
+The Wake on WLAN tests (with `--suspend-tests`) suspend the computer, for two hours
+in the last of them. The router sends magic packets, renews the group key, or
+reboots meanwhile. `--wow-tests` selects tests, and
+`--wow-nic vendor --wow-images vendor-wow` runs the vendor images as a control.
 
 ## Notes
 

@@ -47,6 +47,13 @@ Scripts in `chips/<name>/tools/` should start with `import _shared`; copy
 [_shared.py](../chips/rtl8188f/tools/_shared.py), which selects the chip from its
 own location. The reference inputs directory is read from `<NAME>_FIXTURES`.
 
+## Hardware qualification
+
+`tools/usb_qualify.py` runs the test series for USB adapters. A chip adds
+`chips/<name>/tools/qual_profile.py`, which describes its adapter, images and
+vendor driver, and a wrapper script like the RTL8188F's
+[qualify.py](../chips/rtl8188f/tools/qualify.py).
+
 ## Sharing code between chips
 
 Move a source file to `common/` only after two chips are shown to need the same
@@ -54,10 +61,10 @@ behaviour. Then run `make check-hashes` for each chip that has recorded hashes.
 
 ## RTL8188E (including RTL8188EUS)
 
-Nothing for this chip is implemented. These points come from a brief look at
-vendor images and have **not** been verified:
-
-- The images carry signature `0x88e1`.
-- The first instruction of the vendor NIC image jumps to `0x459b`, so its CODE
-  load address is probably not `0x8000`.
-- No boot ROM dump is available in this project.
+`chips/rtl8188e/` builds the heartbeat, code-space reader and
+[source boot diagnostic](../chips/rtl8188e/README.md) at
+`0x4000`. The vendor USB image, signature `0x88e1`, is mapped in
+[rtl8188e/firmware-map.md](rtl8188e/firmware-map.md). A boot ROM dump is not
+part of the tree: `rtl8188e_load.py dump` writes
+`fixtures/local/rtl8188e-bootrom.bin`, and the FTV file
+`fw/blobs/rtl8188/bootrom.bin` is a different chip.

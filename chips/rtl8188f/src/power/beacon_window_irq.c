@@ -119,8 +119,10 @@ void handle_beacon_receive_interrupt(void)
     }
     track_received_beacon();
     queue_beacon_receive_event(0);
+#ifndef FW_PROFILE_WOWLAN
     if (XDATA(TEMPLATE_RX_MODE) & 1)
         service_extended_beacon();
+#endif
 }
 
 /* Stock 0xc58a. Enter the beacon window and load its receive timeout. */

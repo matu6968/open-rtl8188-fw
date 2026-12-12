@@ -4,6 +4,7 @@
 
 #include "power.h"
 #include "rom.h"
+#include "wowlan.h"
 
 DATA_AT(iram_62, 0x62);
 
@@ -85,6 +86,13 @@ static unsigned char can_enter_idle_power(void)
             status = 4;
         }
     }
+#ifdef FW_PROFILE_WOWLAN
+    /* USB WoWLAN 15.2, 0xd3df: stay up to wake the host, or to transmit. */
+    if (!status && (XDATA(WOW_WAKE_PENDING) & 1))
+        status = 8;
+    if (!status && XDATA(REG_TXPKT_EMPTY + 3))
+        status = 0x40;
+#endif
     if (status) {
         iram_62 = status;
         XDATA(TRANSITION_GROUP) = 8;
