@@ -1,8 +1,9 @@
 # Qualification status
 
-This covers the images of release 1.0.0: station images 5.1 and 5.2, and the Wake
-on WLAN image 5.3. No test of them failed. The RTL8188EUS images are not part of
-that release; see [their series](#rtl8188eus-series-2026-12-12-to-2026-12-15).
+This covers the images of release 1.0.0. For the RTL8188F family they are station
+images 5.1 and 5.2, and the Wake on WLAN image 5.3; no test of them failed. The
+RTL8188EUS images, which are also in 1.0.0, have
+[their own series](#rtl8188eus-series-2026-12-12-to-2026-12-15).
 
 | | USB, RTL8188FU | SDIO, RTL8189FS |
 | --- | --- | --- |

@@ -1,16 +1,17 @@
-# Open RTL8188F and RTL8189F firmware
+# Open RTL8188F, RTL8189F and RTL8188EUS firmware
 
-Open 8051 RAM firmware for Realtek RTL8188F-family 802.11n radios. It builds
-from C and assembly and uses the adapter's factory ROM at runtime. The current
-release is [1.0.0](CHANGELOG.md).
+Open 8051 RAM firmware for Realtek RTL8188F-family and RTL8188EUS 802.11n radios.
+It builds from C and assembly and uses the adapter's factory ROM at runtime.
+The current release is [1.0.0](CHANGELOG.md).
 
 | Interface | Tested hardware | Station | Power saving | Wake on WLAN |
 | --- | --- | --- | --- | --- |
 | USB | RTL8188FTV / RTL8188FU, `0bda:f179` | Linux `rtl8xxxu`, also as an access point | Patched vendor driver | Patched vendor driver |
 | SDIO | RTL8189FS in the Dreame R9542, `024c:f179` | Patched `8189fs` driver | Patched `8189fs` driver | Patched `8189fs` driver |
+| USB | RTL8188EUS, `0bda:8179` | Linux `rtl8xxxu` | Patched vendor `8188eu` driver | Patched vendor `8188eu` driver |
 
 Wake on WLAN needs a patched Realtek driver, because Linux `rtl8xxxu` does not
-support it. One adapter and one robot were tested, against one router. See the
+support it. One adapter of each USB chip and one robot were tested, against one router. See the
 [qualification status](QUALIFICATION.md) for results and what was not covered.
 The [power](docs/rtl8188f/power-qualification.md) and
 [reconstruction](docs/rtl8188f/reconstruction.md) notes describe earlier work.
