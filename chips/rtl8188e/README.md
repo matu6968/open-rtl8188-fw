@@ -48,10 +48,11 @@ links stock entry points to their reconstructed names.
 
 ## Hardware qualification
 
-The long series against a wired OpenWrt test router has not been run on this
-chip yet. [qualify_series.py](tools/qualify_series.py) runs it, with the profile in
-[qual_profile.py](tools/qual_profile.py): cold starts, throughput, soaks, router
-reboots, suspend, power saving and Wake on WLAN. Stock 28.0 is the control.
+[qualify_series.py](tools/qualify_series.py) runs the long series against a wired
+OpenWrt test router, with the profile in [qual_profile.py](tools/qual_profile.py):
+cold starts, throughput, soaks, router reboots, suspend, power saving and Wake on
+WLAN. Stock 28.0 is the control. See the
+[results](../../QUALIFICATION.md#rtl8188eus-series-2026-12-12-to-2026-12-15).
 
 ```sh
 make CHIP=rtl8188e station-qualification-image wake-usb-image

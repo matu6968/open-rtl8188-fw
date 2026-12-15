@@ -30,12 +30,15 @@
 #define WOW_UNICAST_ENABLE 0x08u
 #define WOW_ENABLE 0x01u
 #define WOW_GPIO_ACTIVE_HIGH 0x20u
+#define WOW_REKEY_WAKE 0x40u
 #define WOW_REMOTE_ENABLE 0x01u
 #define WOW_PENDING 0x01u
 #define WOW_RX_PATTERN 0x20u
 #define WOW_RX_UNICAST 0x40u
 #define WOW_RX_MAGIC 0x80u
 
+#define WOW_REASON_PAIRWISE_KEY 0x01u
+#define WOW_REASON_GROUP_KEY 0x02u
 #define WOW_REASON_MAGIC 0x21u
 #define WOW_REASON_UNICAST 0x22u
 #define WOW_REASON_PATTERN 0x23u
@@ -50,6 +53,7 @@ void wowlan_set_report_pages(const unsigned char *parameters);
 void wowlan_set_station_pages(const unsigned char *parameters);
 void wowlan_record_rx_matches(unsigned char flags);
 void wowlan_discard_queued_rx(void);
+void wowlan_record_key_message(unsigned int frame);
 void wowlan_usb_poll_rx(void);
 void wowlan_usb_set_control(const unsigned char *parameters);
 void wowlan_usb_set_remote(const unsigned char *parameters);

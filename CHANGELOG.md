@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- RTL8188EUS (`CHIP=rtl8188e`): source NIC image 28.1 for Linux `rtl8xxxu` and Wake
+  on WLAN image 28.2 for a patched Realtek `8188eu` driver. They passed the
+  [hardware series](QUALIFICATION.md#rtl8188eus-series-2026-12-12-to-2026-12-15).
+  They are not in `make release` yet.
+
+### Known limits
+
+- The RTL8188EUS wake image does not answer ARP while asleep. It wakes the host at
+  each group or pairwise key renewal, as the vendor image does.
+- `rtl8xxxu` has no AP mode on the RTL8188EUS. One adapter, one router and one
+  computer were tested.
+
 ## 1.0.0
 
 The first stable release.

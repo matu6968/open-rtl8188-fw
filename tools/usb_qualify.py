@@ -23,6 +23,7 @@ import socket
 import statistics
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 
@@ -82,6 +83,7 @@ BUILT = tuple(PROFILE.BUILT)
 CANDIDATES = PROFILE.CANDIDATES               # rtl8xxxu series
 POWER_IMAGES = PROFILE.POWER_IMAGES           # vendor-driver power-saving series
 MAGIC_WAKE_REASON = 0x21                      # the firmware's "received a magic packet"
+GROUP_KEY_WAKE_REASON = 0x02                  # "the access point is renewing the group key"
 
 
 class Fail(Exception):
@@ -507,6 +509,11 @@ def netns_destroy():
         with contextlib.suppress(OSError):
             os.kill(int(pid), signal.SIGTERM)
     time.sleep(1)
+    # Hand the adapter back first. A deleted namespace lives on while a closed TCP
+    # connection is still retrying, and would keep the interface for minutes.
+    for line in ns('iw', 'dev', check=False).stdout.splitlines():
+        if line.startswith('phy#'):
+            ns('iw', 'phy', f'phy{line[4:]}', 'set', 'netns', '1', check=False)
     run(['ip', 'netns', 'del', NS], check=False)
     time.sleep(2)
 
@@ -650,7 +657,11 @@ def iperf_server(prefix, bind):
         yield
     finally:
         process.terminate()
-        process.wait(timeout=10)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
 
 
 def passing(flows):
@@ -681,7 +692,18 @@ def test_cold(ctx, station):
 
 
 def test_recovery(ctx, station):
-    seconds, data = ctx.duration(35, 6), {}
+    data = {}
+    try:
+        return recovery_steps(ctx, station, data)
+    except Fail as error:
+        # Whether the router saw a request tells a transmit fault from a receive one.
+        seen = ctx.router.sh('logread | grep -i dnsmasq-dhcp | tail -8', check=False).stdout
+        raise Fail(f'{error}\ncompleted steps: {list(data)}\nlink: {link_stats(station.name)}\n'
+                   f'router DHCP log:\n{seen}')
+
+
+def recovery_steps(ctx, station, data):
+    seconds = ctx.duration(35, 6)
     station.wpa('disconnect')
     time.sleep(3)
     station.wpa('reconnect')
@@ -719,8 +741,11 @@ class Broadcasts:
                 's=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)\n'
                 f's.bind(("",{BCAST_PORT}))\n'
                 'while True:\n s.recv(64); print(time.time(),flush=True)\n')
+        # A file, not a pipe: nobody reads a pipe until the end, and its 64 KiB
+        # (about 3,500 lines) would fill after an hour and stop the receiver.
+        self.log = tempfile.TemporaryFile('w+')
         self.receiver = subprocess.Popen(['ip', 'netns', 'exec', NS, sys.executable, '-c', code],
-                                         stdout=subprocess.PIPE, text=True)
+                                         stdout=self.log, text=True)
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         self.sender = threading.Thread(target=self._send, daemon=True)
@@ -738,7 +763,10 @@ class Broadcasts:
         self.sender.join()
         self.sock.close()
         self.receiver.terminate()
-        self.times = [float(line) for line in self.receiver.communicate()[0].split()]
+        self.receiver.wait()
+        self.log.seek(0)
+        self.times = [float(line) for line in self.log.read().split()]
+        self.log.close()
 
 
 LINK_FIELDS = ('signal', 'tx bitrate', 'rx bitrate', 'tx retries', 'tx failed', 'rx drop misc',
@@ -797,12 +825,22 @@ def test_soak(ctx, station, seconds=None, rekey=60):
     link = []
 
     def one_flow(length, reverse):
-        result = station.flow(length, reverse=reverse)
-        link.append(link_stats(station.name))
+        # Without the wire nothing more can be measured: say so now, not hours later.
+        if not wired_route(ctx.router.address):
+            notify('Wired link to the router lost', 'The soak has stopped. Check the cable.',
+                   urgent=True, keep=True)
+            raise RuntimeError('the wired link to the router was lost during the soak')
+        # A server for each segment: one still waiting for a client that vanished
+        # would refuse all the later ones.
+        with iperf_server([], station.host_ip):
+            result = station.flow(length, reverse=reverse)
+        link.append({'time': round(time.time()), 'mbps': result['mbps'], **link_stats(station.name)})
         return result
 
-    with iperf_server([], station.host_ip), Broadcasts(station.host_ip) as group:
+    started = time.time()
+    with Broadcasts(station.host_ip) as group:
         segments = soak_segments(seconds, ctx.duration(60, 20), one_flow)
+    ended = time.time()
     registers = chip_registers()        # while still associated
     # A rekey in the final seconds leaves no time to observe a broadcast after it.
     observed_until = time.time() - 10
@@ -815,7 +853,8 @@ def test_soak(ctx, station, seconds=None, rekey=60):
                 broadcasts_sent=group.sent, broadcasts_received=len(group.times),
                 broadcasts_after_last_rekey=broadcasts_after_rekey(
                     rekeys, group.times, observed_until),
-                link=link, registers=registers)
+                link=link, registers=registers,
+                started=round(started), ended=round(ended), rekey_times=[round(t) for t in rekeys])
     ok = (not data['failed_segments'] and not data['disconnects']
           and len(rekeys) >= max(1, seconds // rekey - 2)
           and len(group.times) >= 0.8 * group.sent and data['broadcasts_after_last_rekey'] > 0)
@@ -960,8 +999,9 @@ def test_router_reboot(ctx, name, channel):
 
 # --------------------------------------------------------------- suspend
 
-def suspended_seconds():
-    return time.clock_gettime(time.CLOCK_BOOTTIME) - time.clock_gettime(time.CLOCK_MONOTONIC)
+def boot_seconds():
+    """Seconds since boot, counting the time asleep."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
 
 
 def freeze(seconds, before_suspend=None):
@@ -973,16 +1013,21 @@ def freeze(seconds, before_suspend=None):
            'Press Ctrl-C in the test terminal to stop.', urgent=True)
     time.sleep(20)
     os.sync()
-    before = suspended_seconds()
     run(['rtcwake', '-m', 'no', '-s', str(seconds)])
     if before_suspend:
         before_suspend()
-    run(['systemctl', 'suspend'])
-    wait_for('suspend and resume', lambda: suspended_seconds() - before > 1, 120)
+    # In suspend-to-idle the monotonic clock can run on for part of the sleep, so
+    # neither the wait nor the measurement uses it.
+    since, start = time.time(), boot_seconds()
+    run(['systemctl', 'suspend'], timeout=None)
+    while 'PM: suspend exit' not in kernel_log(since):
+        if boot_seconds() - start > seconds + 120:
+            raise Fail(f'no resume within {seconds + 120} s of asking to suspend')
+        time.sleep(1)
+    slept = boot_seconds() - start
     time.sleep(3)
     dismiss_notification()
-    return round(suspended_seconds() - before, 1)
-
+    return round(slept, 1)
 
 
 def detach_if_broken(since):
@@ -1447,10 +1492,16 @@ def link_kept(text):
     return bool(entered) and 'rtw_cfg80211_indicate_' not in after
 
 
+def router_uptime(ctx):
+    wait_for('the wired link to the router', ctx.router.alive, 90, 2)
+    return float(ctx.router.sh('cut -d" " -f1 /proc/uptime').stdout)
+
+
 def wow_cycle(ctx, name, test, mac):
     wait_for('ping before suspend', lambda: nm_link(name, ctx)['ping'], 90)
     address = nm_link(name, ctx)['address']
     since = time.time()
+    uptime = router_uptime(ctx)
     slept = freeze(test['alarm'], lambda: start_router_actions(ctx, test, address, mac))
     cycle = {'slept_s': slept, 'magic_sent_at_s': test.get('magic_at'),
              'rtc_alarm_s': test['alarm']}
@@ -1468,6 +1519,9 @@ def wow_cycle(ctx, name, test, mac):
         cycle['broadcast_reaches'] = broadcast_reaches(ctx, address, mac)
     except (Fail, OSError, TypeError) as error:
         cycle['error'] = str(error)
+    # A restart loses the router's timed actions and the association: not a result.
+    if not test.get('reboot') and router_uptime(ctx) < uptime + slept - 30:
+        raise RuntimeError(f'the router restarted during the {slept:.0f} s sleep, so nothing was tested')
     text = kernel_log(since)
     cycle['link_kept'] = link_kept(text)
     cycle['wowlan_image_loaded'] = ctx.vendor.wow_marker in text
@@ -1478,7 +1532,11 @@ def wow_cycle(ctx, name, test, mac):
     ok = (cycle.get('pings_of_20', 0) >= 19 and cycle.get('broadcast_reaches')
           and cycle['wowlan_image_loaded'] and cycle['nic_image_reloaded']
           and (cycle['link_kept'] or test.get('reboot')))
-    if 'magic_at' in test:
+    if test.get('wake_on_rekey'):
+        # Woken by the first renewal, well before the alarm.
+        ok = (ok and cycle.get('wake_reason') == GROUP_KEY_WAKE_REASON
+              and slept <= test['rekey'] + 15)
+    elif 'magic_at' in test:
         # Woken by the packet: the right reason, after it was sent and before the alarm.
         ok = (ok and cycle.get('wake_reason') == MAGIC_WAKE_REASON
               and test['magic_at'] - 5 <= slept <= test['alarm'] - 10)
@@ -1648,6 +1706,10 @@ class Context:
         if unknown:
             raise SystemExit(f'no result to redo for: {", ".join(unknown)}')
         present = [i for i in test_ids if i in self.results]
+        for test_id in present:     # keep the logs of the run being replaced
+            directory = self.results_dir / test_id
+            if directory.is_dir():
+                directory.rename(self.results_dir / f'{test_id}.before-{time.strftime("%H%M%S")}')
         if present:
             old += [{'test': i, **self.results.pop(i)} for i in present]
             history.write_text(json.dumps(old, indent=1))
@@ -1790,8 +1852,42 @@ def station_series(ctx, image):
         run(['nmcli', 'connection', 'delete', NM_PROFILE], check=False)
 
 
+def longest_wait_for_rekey(data):
+    """Seconds from the start, between renewals, or to the end without a group key renewal."""
+    times = [data['started'], *data['rekey_times'], data['ended']]
+    return max(later - earlier for earlier, later in zip(times, times[1:]))
+
+
+def traffic_at_end(station):
+    """Whether traffic still passes both ways, allowing a minute for a bad spell of the link."""
+    attempts = []
+    while len(attempts) < 3:
+        pings = station.ping()
+        with iperf_server([], station.host_ip):
+            flows = {'tcp_up': station.flow(10), 'tcp_down': station.flow(10, reverse=True)}
+        attempts.append({'pings_of_20': pings, **flows})
+        if pings >= 19 and all(not f.get('error') and f['mbps'] > 0.5 for f in flows.values()):
+            return True, attempts
+        time.sleep(30)
+    return False, attempts
+
+
+def adapter_log_errors(text, device):
+    """Kernel errors about this adapter, and its disconnects and resets. Over hours,
+    other USB devices come and go; their messages are left out."""
+    other = re.compile(rf'usb (?!{re.escape(device)}:)[\d.-]+:')
+    mine = '\n'.join(line for line in text.splitlines() if not other.search(line))
+    lost = [line for line in mine.splitlines()
+            if re.search(rf'usb {re.escape(device)}: (USB disconnect|reset )', line)]
+    return list(dict.fromkeys([*lost, *kernel_errors(mine)]))[:20]
+
+
 def overnight_series(ctx, image):
-    """A soak of several hours, with a group key renewal every 10 minutes."""
+    """A soak of several hours, with a group key renewal every 10 minutes.
+
+    It asks for stability: no disconnect, every renewal, traffic still passing at
+    the end and no kernel error from the adapter. Over hours the link has bad
+    spells, so speeds and broadcasts are recorded without failing the test."""
     test_id = f'overnight.{image}'
     if not ctx.pending([test_id]):
         return
@@ -1808,8 +1904,16 @@ def overnight_series(ctx, image):
         netns_destroy()
         station = Station(wait_interface(), ctx.ssid, ctx.key, ctx.host_ip, directory)
         station.start()
-        ok, data = test_soak(ctx, station, seconds, rekey=ctx.duration(600, 60))
-        return ok, {'seconds': seconds, **data}
+        rekey, device, since = ctx.duration(600, 60), usb_device().name, time.time()
+        limits_met, data = test_soak(ctx, station, seconds, rekey=rekey)
+        passing_traffic, attempts = traffic_at_end(station)
+        errors = adapter_log_errors(kernel_log(since), device)
+        longest = longest_wait_for_rekey(data)
+        ok = (not data['disconnects'] and longest <= 1.5 * rekey and passing_traffic
+              and not errors)
+        return ok, {'seconds': seconds, 'traffic_at_end': attempts, 'adapter_errors': errors,
+                    'longest_wait_for_rekey_s': longest,
+                    'met_short_soak_limits': limits_met, **data}
 
     ctx.test(test_id, soak)
 
@@ -2241,7 +2345,8 @@ USB power settings, and on root@{args.router}: {ROUTER_FILES} in /etc/config
                   f'{", once for 2 hours" if "long" in kinds else ""}')
     if 'overnight' in args.only:
         for image in args.images:
-            print(f'  [{image}] rtl8xxxu (1 replug): {args.overnight_hours:g} h soak with rekey')
+            print(f'  [{image}] rtl8xxxu (1 replug): {args.overnight_hours:g} h soak with rekey, '
+                  'judged on staying connected')
     if 'ap' in args.only:
         for image in args.images:
             print(f'  [{image}] AP mode (1 replug), run last: a past AP run panicked a host')

@@ -58,14 +58,15 @@ DIAGNOSTIC_REGISTERS = (
     ('interrupt_status', 0x00b4, 4),
 )
 
-# As for the RTL8188F (see its profile). The source wake image neither renews the
-# group key nor answers ARP, so those two only record what each image does, and
-# the long sleep runs without renewals.
+# As for the RTL8188F (see its profile), with two differences. Neither image renews
+# the group key itself: both wake the host for it (wake_on_rekey), and so the long
+# sleep runs without renewals. The source wake image does not answer ARP, so that
+# test only records what each image does.
 WOW_TESTS = {
     'magic': {'cycles': 10, 'magic_at': 30, 'alarm': 70},
     'stay': {'cycles': 3, 'alarm': 45},
     'arp': {'cycles': 3, 'magic_at': 30, 'alarm': 70, 'unicast': True, 'info': True},
-    'rekey': {'cycles': 3, 'magic_at': 90, 'alarm': 130, 'rekey': 30, 'info': True},
+    'rekey': {'cycles': 3, 'alarm': 70, 'rekey': 30, 'wake_on_rekey': True},
     'reboot': {'cycles': 1, 'alarm': 150, 'reboot': True},
     'long': {'cycles': 1, 'magic_at': 7200, 'alarm': 7290},
 }

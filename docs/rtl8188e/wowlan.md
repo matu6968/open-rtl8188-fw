@@ -10,9 +10,21 @@ reason, disarms the wake image and reloads the NIC image on resume.
 
 This implementation covers USB station magic-packet wake. It stores
 the vendor keep-alive and cipher parameters and prepares the wake
-report. Extended standby, periodic keep-alive transmission, GTK
-rekeying, ARP/neighbor offloads, custom wake patterns, GPIO/SDIO wake and
-AP wake are outside the qualified path.
+report. Extended standby, periodic keep-alive transmission, renewing
+the group key during sleep, ARP/neighbor offloads, custom wake patterns,
+GPIO/SDIO wake and AP wake are not implemented.
+
+## Key renewal wakes the host
+
+The image cannot renew a key itself. As the stock v28 image does, it reads
+each received data frame addressed to the station and wakes the host for an
+EAPOL key message: reason `0x01` for a pairwise key, and reason `0x02` for
+a group key when the driver sets the rekey wake flag, which it does when
+built without GTK offload. The frame stays in the FIFO for the driver.
+
+Without this, the host slept through the renewal, lost the connection and
+no longer woke for a broadcast magic packet. On a network that renews the
+group key, the host now wakes at each renewal instead.
 
 ## Build and verification
 
@@ -23,12 +35,12 @@ make CHIP=rtl8188e check check-wowlan
 
 `build/rtl8188e/wowlan/wake-usb.bin` is the source wake image. It builds
 without the stock firmware files and assumes the factory ROM in the
-chip. The 3,082-byte image produced by SDCC 4.5.0 has SHA-256
-`163d67ab87c8f157915b2933e68c151ae3a902b235bb8a00e619d8c6ed3b0ea7`.
+chip. The 3,576-byte image produced by SDCC 4.5.0 has SHA-256
+`c4e7744c96ab4ea7c0060fcf71752aef9cd3df60b00f1469afecf3243ccfbb05`.
 `make CHIP=rtl8188e check-hashes` verifies it.
 
 The boot ROM routes interrupts with internal RAM byte `0x20`. SDCC placed
-temporaries of the earlier 3,092-byte image there, which `check-wowlan`
+temporaries of an earlier 3,092-byte image there, which `check-wowlan`
 now rejects. The trials below ran that earlier image, not this one.
 
 `check-wowlan` uses `rtl8188e-bootrom.bin` and
@@ -40,8 +52,8 @@ inventory has 15,517 reachable code bytes, 104 bytes of data and checksum,
 240 bytes of vector padding, and 495 unresolved bytes.
 
 The differential tests compare six host commands, the USB fields used
-by command `0x80` and `0x81`, receive descriptor match flags and receive
-ring alignment and wrap. The source boot test exercises the mailbox
+by command `0x80` and `0x81`, receive descriptor match flags, receive
+ring alignment and wrap, and the EAPOL key message check. The source boot test exercises the mailbox
 sequence and reports a simulated magic-packet match through the factory
 ROM. `wake-rx-diagnostic` is a separate bench image used to isolate the
 receive classifier in the local stock fixture. It contains vendor bytes
@@ -104,4 +116,6 @@ before suspend on each trial. The dongle reported USB `-EPROTO` and
 disconnected shortly after resume with both stock and source wake
 images, including after RTC wake. It enumerated again and rebound to
 `rtl8xxxu` during cleanup. Wake triggering passed. Post-resume link
-retention remains unresolved on this host.
+retention was unresolved on that host and kernel (7.0.0-44). The
+[qualification series](../../QUALIFICATION.md#rtl8188eus-wake-on-wlan) ran
+on 7.0.0-48 and did not see the disconnect, with stock and source images.

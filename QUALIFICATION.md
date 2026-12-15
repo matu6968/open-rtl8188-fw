@@ -1,7 +1,8 @@
 # Qualification status
 
 This covers the images of release 1.0.0: station images 5.1 and 5.2, and the Wake
-on WLAN image 5.3. No test of them failed.
+on WLAN image 5.3. No test of them failed. The RTL8188EUS images are not part of
+that release; see [their series](#rtl8188eus-series-2026-12-12-to-2026-12-15).
 
 | | USB, RTL8188FU | SDIO, RTL8189FS |
 | --- | --- | --- |
@@ -263,3 +264,185 @@ reappears. See the [chip notes](chips/rtl8188f/README.md).
 - AP mode with more than one client. An earlier AP run on a desktop host ended
   in a kernel panic while stock 4.0 was loaded. It did not recur here, and its
   cause is still unknown.
+
+## RTL8188EUS series, 2026-12-12 to 2026-12-15
+
+This covers source station image 28.1 and source Wake on WLAN image 28.2. The
+throughput comparison with stock [did not give a clear answer](#rtl8188eus-throughput),
+and one recovery test [failed once without a known cause](#rtl8188eus-runs-that-failed).
+
+| | USB, RTL8188EUS |
+| --- | --- |
+| Station and suspend, Linux `rtl8xxxu` | [Passed, after repeats](#rtl8188eus-station-and-suspend); [throughput unclear](#rtl8188eus-throughput) |
+| Power saving, patched Realtek driver | [Passed](#rtl8188eus-power-saving) |
+| Wake on WLAN, patched Realtek driver | [Passed](#rtl8188eus-wake-on-wlan); ARP is not answered while asleep |
+| 8 hour soak, Linux `rtl8xxxu` | [Passed](#rtl8188eus-overnight-soak), with [one gap](#rtl8188eus-overnight-soak) |
+
+Run with [`qualify_series.py`](chips/rtl8188e/tools/qualify_series.py) on one
+`0bda:8179` adapter (RTL8188EU rev D, TSMC, ROM version 0), Linux
+`7.0.0-48-generic` (`rtl8xxxu` srcversion `C47709CAAE6ADA60535C756`) and the same
+TL-WR802N as above. The vendor driver was built by
+[`build-vendor-module.sh`](chips/rtl8188e/tools/build-vendor-module.sh) from
+commit `491f34d` of the `8188eu` driver with its three patches.
+
+The source images were built with SDCC 4.5.0, and `make CHIP=rtl8188e
+check-hashes` verifies them. The controls are stock 28.0, which is also the NIC
+image built into the vendor driver, and the vendor's T-series wake image.
+
+| Image | Bytes | SHA-256 |
+| --- | --- | --- |
+| Source 28.1 (`make CHIP=rtl8188e station-qualification-image`) | 16,410 | `9bf0e741d07b1c6f69c809a1f046c242aac55f99972839fa7f470cd5e88aaf20` |
+| Source 28.2, Wake on WLAN (`make CHIP=rtl8188e wake-usb-image`) | 3,576 | `c4e7744c96ab4ea7c0060fcf71752aef9cd3df60b00f1469afecf3243ccfbb05` |
+| Stock 28.0 control | 15,262 | `2ff74315287529dec2e50eb57d6e0c97d2116f28ae166773ccdf93b6360000c4` |
+| Vendor WoWLAN control | 16,388 | `ba4fc048be39d0e7027024e0bc2c0d03e8a0d8a1c5fbc25dc1a153c21aacabf6` |
+
+Pass limits are those of the RTL8188F series above.
+
+### RTL8188EUS station and suspend
+
+| Test | Source 28.1 | Stock 28.0 |
+| --- | --- | --- |
+| 3 cold starts, rejected starts | 0 | 0 |
+| 3 cold starts, TCP upload | 27.9 to 38.4 | 8.9 to 36.7 |
+| 3 cold starts, TCP download | 17.6 to 44.1 | 7.9 to 40.0 |
+| 3 cold starts, UDP at 5 Mbps, both ways | 5.0 | 4.9 to 5.0 |
+| Supplicant reconnect, interface cycle, USB reset | Pass | Pass |
+| 3 AP reboots, seconds from loss to ping | 54.7 to 55.7 | 54.7 |
+| 15 min soak, upload / download | 28.0 / 27.6 | 36.4 / 41.9 |
+| Group key renewals during soak | 15 | 15 |
+| Broadcasts received during soak | 828 of 917 | 859 of 916 |
+| 10 min idle, pings | 60 of 60 | 60 of 60 |
+| WPA-TKIP, WPA2-TKIP, WEP40, WEP104, upload | 9.5 to 12.5 | 7.0 to 16.6 |
+| Same four ciphers, download | 3.2 to 3.4 | 2.7 to 3.6 |
+| 3 suspends (suspend-to-idle), 20 pings after each | Pass | Pass |
+| Device suspend test (`pm_test=platform`) | Pass | Pass |
+| USB autosuspend | Not run: `rtl8xxxu` does not allow it | Not run |
+
+The last AP reboot of each image also moved the AP from channel 6 to 11. `rtl8xxxu`
+offers no AP mode on this chip.
+
+### RTL8188EUS throughput
+
+Median of five 30 s TCP flows each way, in Mbps. The harness asks a source image
+for 85% of stock.
+
+| Run | Order | Source up / down | Stock up / down | Source as a share of stock |
+| --- | --- | --- | --- | --- |
+| 1 | Source first | 23.6 / 22.7 | 30.1 / 27.4 | 78% / 83% |
+| 2 | Source first | 27.9 / 30.6 | 34.0 / 28.8 | 82% / 106% |
+| 3 | Stock first | 37.0 / 28.9 | 6.5 / 9.3 | 571% / 311% |
+
+**These runs do not show whether the images differ.** Upload was lower with the
+source image in the first two, and in the 15 minute soak above, but the link was
+poor during stock's turn in the third. The same two images under the vendor
+driver moved 48.0 / 46.9 (source) and 43.7 / 44.0 (stock) with power saving on.
+
+The link also failed soaks of both images. In earlier 150 s soaks, the source
+image received 74, 68, 76, 91 and 92% of broadcasts and stock 62, 93, 95 and 54%,
+against a limit of 80%. The MAC and baseband registers read after two soaks of
+each image differed repeatably in one byte, the firmware's progress marker. The
+RF registers were not read, and 156 other bytes varied between runs of one image.
+
+### RTL8188EUS power saving
+
+| Test | Source 28.1 | Stock 28.0 |
+| --- | --- | --- |
+| 5 linked power saving cycles, replies to a 100 ping burst | 100 each | 100 each |
+| 601 pings at 1 s with linked power saving | 601 | 601 |
+| Power saving entries / exits | 298 / 298 | 298 / 298 |
+| Host commands the firmware failed to collect | 0 | 0 |
+| Missing transmit reports | 0 | 0 |
+| TCP upload / download with linked power saving | 48.0 / 46.9 | 43.7 / 44.0 |
+| 5 idle power saving cycles, woken by a scan, then rejoined | Pass | Pass |
+| Card disables or firmware reloads during idle cycles | 0 | 0 |
+
+In both kinds of power saving the MAC registers reached the same sleeping states
+with either image.
+
+### RTL8188EUS Wake on WLAN
+
+Source 28.1 ran normally and the driver loaded source 28.2 to suspend. The router
+pinged the adapter and sent a wake packet for another address during every sleep,
+and an RTC alarm stood behind the magic packets. Each run used suspend-to-idle.
+
+| Test | Source 28.2 | Vendor |
+| --- | --- | --- |
+| Magic packet 30 s after the start | Woke 10 of 10, after 26.8 to 28.9 s | Woke 10 of 10, after 27.7 to 28.8 s |
+| Only a wake packet for another address | Slept until the alarm, 3 of 3 | Slept until the alarm, 3 of 3 |
+| Group key renewed every 30 s | Woke for the renewal 3 of 3, after 20.8 to 24.0 s | Woke for the renewal 3 of 3, after 20.5 to 23.5 s |
+| Access point reboots during the sleep | Slept until the alarm, then reconnected | Slept until the alarm, then reconnected |
+| 2 hours, then a magic packet | Woke after 7,203 s | Not run |
+| Router forgets the adapter's address, then sends a magic packet to it alone | Woke 3 of 3; ARP not answered | Woke 3 of 3; ARP answered |
+
+A wake by magic packet reported reason `0x21`, and a wake for a renewal `0x02`.
+After each resume, 20 of 20 pings were answered. Except after the AP reboot, the
+connection from before the sleep was still in use.
+
+Neither image renews the group key itself: the computer wakes at each renewal.
+On a network with a short renewal interval it therefore does not stay asleep.
+
+### RTL8188EUS overnight soak
+
+The soak runs one source image for 8 hours with traffic in alternating directions
+and a group key renewal every 10 minutes. It is judged on staying connected: no
+disconnect, no missed renewal, traffic passing both ways at the end and no kernel
+error from the adapter. Speeds and broadcasts are recorded without a limit,
+because the link has bad spells over several hours. No stock control ran.
+
+| Source 28.1, 2026-12-15 | |
+| --- | --- |
+| Traffic segments of 60 s | 464, the slowest at 28.1 Mbps |
+| Median TCP rate in each hour | 33.5 to 38.5 Mbps |
+| Group key renewals | 48 of 48, never more than 600 s apart |
+| Disconnects | 0 |
+| Kernel errors from the adapter | 0 |
+| At the end: pings, TCP upload / download | 20 of 20, 31.5 / 33.5 Mbps |
+| Beacons received | 269,425, about 9.4 a second |
+
+**One gap.** The harness's broadcast receiver stopped after 62 minutes, so only the
+first hour's broadcasts were counted (94% received). It could not show that
+broadcasts still arrived after the last renewal. Soaks of 15 minutes, with 15
+renewals, did.
+
+An earlier run on 2026-12-14 was not valid: the wired link between the computer
+and the router was down for two hours, and a stuck traffic server then failed most
+later segments. Before the drop the adapter received 66 to 70% of broadcasts and
+about 5.6 beacons a second, against 9.4 in the valid run: a bad spell of the link
+of the kind both images met in shorter soaks.
+
+### RTL8188EUS faults found
+
+- **Interrupt routing byte (wake image).** The boot ROM routes interrupts with
+  internal RAM byte `0x20`, and the compiler had placed temporary values there.
+  Found before the series; `make CHIP=rtl8188e check-wowlan` now rejects it.
+- **Sleeping through a key renewal (wake image).** The first series found that the
+  host slept on, lost the connection and no longer woke for a magic packet, in 3
+  of 3 tries. The image now wakes the host for EAPOL key messages, as the vendor
+  image does.
+- **Host crash on a passive scan (`8188eu` driver).** The driver read an SSID list
+  that a passive scan does not have, and the kernel oopsed. This affects stock
+  firmware equally; [`vendor-passive-scan.patch`](chips/rtl8188e/tools/vendor-passive-scan.patch)
+  fixes it.
+
+### RTL8188EUS runs that failed
+
+Results above are from the passing runs. These failed first:
+
+| Run | What happened | Repeat |
+| --- | --- | --- |
+| Source cold start 1 | Upload 3.65 Mbps, below 3.75 | 34.1 Mbps |
+| Source interface cycle | Reassociated but got no DHCP lease. **Cause unknown.** It passed in an earlier short run too | Passed 2 of 2 |
+| Stock WEP40 and WEP104 | Harness: the adapter's interface came back too late, so the tests never ran | Passed |
+| Source 2 hour wake | Harness: timed the sleep with the wrong clock. The driver reported a magic packet wake | Passed on the third run |
+| Source 2 hour wake | The router restarted during the sleep, so no magic packet was sent | Passed |
+
+### RTL8188EUS not covered
+
+- Broadcast reception after the first hour of the 8 hour soak, and a stock control for it.
+- A second adapter, other board designs, I-cut parts, other access points and
+  other computers.
+- AP mode, open networks, WPA3, protected management frames and TKIP MIC failure
+  handling.
+- A pairwise key renewal during sleep on hardware; the emulator tests cover it.
+- Wake triggers other than a magic packet, GPIO wake, suspend states other than
+  suspend-to-idle, and sleeps longer than 2 hours.

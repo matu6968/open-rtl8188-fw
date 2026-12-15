@@ -22,7 +22,7 @@ To use a release, see [installing the firmware](docs/install.md).
 | Path | Contents |
 | --- | --- |
 | [chips/rtl8188f/](chips/rtl8188f/README.md) | Everything specific to the RTL8188F family: source, headers, symbol map, tests and hardware tools. |
-| [chips/rtl8188e/](chips/rtl8188e/README.md) | RTL8188EUS v28 source-built NIC firmware and diagnostics. |
+| [chips/rtl8188e/](chips/rtl8188e/README.md) | RTL8188EUS v28 source-built NIC and Wake on WLAN firmware, diagnostics, and its [qualification results](QUALIFICATION.md#rtl8188eus-series-2026-12-12-to-2026-12-15). |
 | `common/` | 8051 memory access, initialization, scheduler and interrupt code shared between chips. |
 | `tools/` | Chip-independent packaging and emulator tools. |
 | `mk/` | Build rules shared by all chips. |

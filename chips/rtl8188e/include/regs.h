@@ -49,5 +49,6 @@
 #define REG_FW_RESET_TSF_CNT_0 0x05fdu
 #define REG_TCR 0x0604u
 #define REG_RCR 0x0608u
+#define REG_MACID 0x0610u
 
 #endif
